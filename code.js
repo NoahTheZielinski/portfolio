@@ -332,20 +332,36 @@
         } catch (e) { /* cross-origin link; leave it alone */ }
     });
 
+    // GitHub Pages (and most static hosts) never generate directory listings,
+    // so fetch('pages/') 404s there. Read pages/index.json first (a plain array
+    // of file names); fall back to scraping the directory listing, which local
+    // dev servers like `python -m http.server` do provide.
+    async function listPageFiles() {
+        try {
+            const res = await fetch(`${PAGES_DIR}/index.json`);
+            if (res.ok) {
+                const names = await res.json();
+                if (Array.isArray(names)) return names.filter(n => /\.html$/i.test(n));
+            }
+        } catch (e) { /* no manifest - try the directory listing */ }
+
+        const res = await fetch(`${PAGES_DIR}/`);
+        if (!res.ok) throw new Error(`fetching ${PAGES_DIR}/ returned ${res.status}`);
+        const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+
+        // listing hrefs may be relative or absolute and URL-encoded, so reduce
+        // each one to just its decoded file name (last path segment). Links
+        // ending in "/" are folders or the parent link, so they drop out.
+        return [...doc.querySelectorAll('a[href]')]
+            .map(a => a.getAttribute('href').split(/[?#]/)[0])
+            .filter(href => !href.endsWith('/'))
+            .map(href => decodeURIComponent(href.split('/').pop()))
+            .filter(name => /\.html$/i.test(name));
+    }
+
     async function loadPageSigns() {
         try {
-            const res = await fetch(`${PAGES_DIR}/`);
-            if (!res.ok) throw new Error(`fetching ${PAGES_DIR}/ returned ${res.status}`);
-            const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
-
-            // listing hrefs may be relative or absolute and URL-encoded, so reduce
-            // each one to just its decoded file name (last path segment). Links
-            // ending in "/" are folders or the parent link, so they drop out.
-            const fileNames = [...doc.querySelectorAll('a[href]')]
-                .map(a => a.getAttribute('href').split(/[?#]/)[0])
-                .filter(href => !href.endsWith('/'))
-                .map(href => decodeURIComponent(href.split('/').pop()))
-                .filter(name => /\.html$/i.test(name));
+            const fileNames = await listPageFiles();
 
             fileNames.forEach(name => {
                 const sign = addSign(pageNameToLabel(name));
