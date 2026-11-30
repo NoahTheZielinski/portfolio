@@ -1,0 +1,9 @@
+A little bit after I made the procedural nebula in desmos, I got another itch.  An itch to use my brain.  So, I opened up desmos, and challenged myself to make conway's game of life.
+
+It actually uses very similar concepts to the walking-man algorithm.  I tried not to use tickers, and it is possible, however, what happens is that I would have to use a recursive algorithm, and the problem with that is it would have to recalculate every single previous step to show the next step, which slows down REALLY fast, and there is no way to get around it.
+
+Currently its pretty unoptimized, so what I figured I need to do next is:
+  1. Make it easier to add and remove cells.
+  2. Rebuild it so that instead of computing a single cell a bunch of times depending on neighbors every tick, they get saved to a single array.  This should cut compute costs from O(N!) down to somewhere less, dunno how much less.
+
+I'll do allat when I next get the itch to use my brian.

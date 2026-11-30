@@ -1,0 +1,4 @@
+I made this app late at night, to cover my bright cookie clicker screen.
+I wanted to keep my computer on and running all night long with an autoclicker on the game, but my computer screen, even though the lid was mostly closed, and the brightness all the way down, was bothering me with it's brightness.  In a fit of half delirium, I made this app.  The next day, I realized how bad it was, and made some fixes to it.  That was my first foray into app making.
+
+IMPORTANT!!!  If you use this app, you may struggle to close out.  I honestly don't remember if I made a protocol to close out of it, and since it oftentimes doesn't even show up in the app tray, and due to it's purpose being to click through it, it can be pretty difficult to close out of.  You've been warned.

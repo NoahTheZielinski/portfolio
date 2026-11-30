@@ -1,0 +1,5 @@
+This is a simulation of a starry sky.  I had to go pretty deep into my desmos knowledge to complete this one and make it remotely useable.
+You can start/pause the simulation.  You can speed it up, or slow it down.  Its seeded random, so the same seed and time should always give the same result.
+Try clicking on one of the stars, it'll show you what type the star is, and allow you to zoom in/out on it.
+Try reframing it.  You might find something.
+I tried to make the stars slightly accurate, so you will actually find the different star types, in their typical rarities in the galaxy, with their typical color and size.  Theres even rare star types, like black-holes, quasars, and even nebulas.

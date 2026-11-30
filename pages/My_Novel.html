@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Project Status</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="status.css">
+</head>
+<body>
+<div id="status-page">
+    <header id="project" data-status="on-track" data-progress="5">
+        <h1>Amau's Final Reincarnation</h1>
+        <p class="badge" id="project-badge"></p>
+        <p class="summary">I am writing a novel, intended to be part of a larger series.  It is a dystopian/fantasy/scifi blend.</p>
+        <div id="ai" data-ai="no" data-level="0">
+            <p class="ai-line"><span class="ai-label">AI involvement:</span> <strong class="ai-answer">none</strong>
+                <span class="ai-pips" aria-hidden="true"></span></p>
+            <p class="ai-meaning"></p>
+            <p class="ai-desc">Nothing.</p>
+        </div>
+        <div class="progress"><div class="progress-fill"></div></div>
+        <dl class="meta">
+            <div><dt>Author</dt><dd>Noah Zielinski</dd></div>
+            <div><dt>Updated</dt><dd>2026-07-13</dd></div>
+            <div><dt>Next milestone</dt><dd>Chapter 2 First Draft</dd></div>
+        </dl>
+        <ul class="milestones">
+            <li class="done">Prologue First Draft</li>
+            <li class="done">Chapter 1 First Draft</li>
+            <li class="done">Chapter 2 Outline</li>
+            <li>Chapter 2 First Draft</li>
+        </ul>
+    </header>
+
+    <!-- ===== CONTENT PANELS: copy, delete, or reorder freely =====
+         data-type: txt | md | pdf | page | embed
+         data-src : file path or URL
+         data-wide: optional, spans the full row -->
+    <main id="panels">
+        <section class="panel" data-type="txt" data-title="Synopsis" data-src="..\assets\AFR_Synopsis.txt" data-wide></section>
+        <section class="panel" data-type="pdf" data-title="Prologue First Draft" data-src="..\assets\Amau's Final Reincarnation - Prologue.pdf"></section>
+        <section class="panel" data-type="pdf" data-title="Chapter 1 First Draft" data-src="..\assets\Amau's Final Reincarnation - Chpt1.pdf"></section>
+
+        <!-- ===== GITHUB (optional): delete this section, or leave data-repo empty, to hide it ===== -->
+        <section class="panel" data-type="github" data-title="Repository" data-repo="" data-wide></section>
+    </main>
+
+</div>
+<script src="status.js"></script>
+</body>
+</html>

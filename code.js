@@ -220,6 +220,146 @@
     window.addSign = addSign;
     window.clearSigns = clearSigns;
 
+    // ---- auto-populate signs from the pages/ folder ----
+    // Fetches pages/ itself and reads the server's auto-generated folder listing
+    // (a plain HTML page of <a> links), then keeps every link that's a .html file.
+    const PAGES_DIR = 'pages';
+
+    // "My_Cool_Page.html" -> "My Cool Page"; "snake__case.html" -> "snake_case".
+    // A single "_" becomes a space, a double "__" becomes a literal "_". Done in
+    // one pass so the two rules can't interfere with each other.
+    function pageNameToLabel(fileName) {
+        return fileName
+            .replace(/\.html$/i, '')
+            .replace(/__|_/g, m => (m === '__' ? '_' : ' '));
+    }
+
+    // ---- fade transition into a page, shown in an iframe overlay ----
+    // index stays alive underneath, so destination pages need no fade code.
+    const FADE_MS = 500; // keep in sync with the CSS transitions
+    const pageContent = document.getElementById('page-content');
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+
+    const frame = document.createElement('iframe');
+    frame.id = 'page-frame';
+    document.body.appendChild(frame);
+
+    // slim bar pinned above the page frame: the way back to the landing page.
+    // It sits outside the iframe, so no project page needs any extra code.
+    const bar = document.createElement('div');
+    bar.id = 'page-bar';
+    const backBtn = document.createElement('button');
+    backBtn.id = 'page-back';
+    backBtn.type = 'button';
+    backBtn.textContent = '\u2190 Back';
+    backBtn.setAttribute('aria-label', 'Back to landing page');
+    const barTitle = document.createElement('span');
+    barTitle.id = 'page-bar-title';
+    bar.append(backBtn, barTitle);
+    document.body.appendChild(bar);
+
+    let frameOpen = false;
+
+    async function openPage(url, label = '') {
+        if (frameOpen) return;
+        frameOpen = true;
+        barTitle.textContent = label;
+
+        pageContent.classList.add('hidden'); // fade out index
+        await wait(FADE_MS);
+
+        // wait for the page to actually load so we never fade in a blank frame
+        await new Promise(resolve => {
+            frame.addEventListener('load', resolve, { once: true });
+            frame.src = url;
+        });
+
+        frame.classList.add('visible'); // fade in destination
+        bar.classList.add('visible');
+        // index is invisible behind the frame now; freeze its scrolling (and
+        // hide its scrollbar) so only the project page has one
+        document.documentElement.classList.add('page-open');
+        history.pushState({ page: url }, '');
+    }
+
+    async function closePage() {
+        if (!frameOpen) return;
+        frameOpen = false;
+
+        frame.classList.remove('visible');
+        bar.classList.remove('visible');
+        await wait(FADE_MS);
+        frame.src = 'about:blank';
+        document.documentElement.classList.remove('page-open'); // index is still faded out, so the scrollbar returning is unseen
+        pageContent.classList.remove('hidden');
+    }
+
+    // browser back button closes the page and fades index back in
+    window.addEventListener('popstate', closePage);
+
+    // on-page back button does the same thing; going through history keeps
+    // the browser's own back/forward buttons in sync
+    backBtn.addEventListener('click', () => {
+        if (history.state && history.state.page) history.back();
+        else closePage();
+    });
+
+    // if a page links back to index.html inside the frame, close instead of nesting
+    frame.addEventListener('load', () => {
+        if (!frameOpen) return;
+        try {
+            const win = frame.contentWindow;
+            if (!win.location.pathname.includes(`/${PAGES_DIR}/`)) {
+                history.back(); // triggers popstate -> closePage
+                return;
+            }
+
+            // keyboard focus lives inside the iframe, so the parent's keydown
+            // listeners (Konami / reverse-Konami -> dev console) never see keys
+            // typed while a page is open. Re-dispatch them on the parent window.
+            // Re-attached on every load, since each navigation is a new window.
+            win.addEventListener('keydown', (e) => {
+                window.dispatchEvent(new KeyboardEvent('keydown', {
+                    key: e.key,
+                    code: e.code,
+                    shiftKey: e.shiftKey,
+                    ctrlKey: e.ctrlKey,
+                    altKey: e.altKey,
+                    metaKey: e.metaKey,
+                    bubbles: true,
+                }));
+            });
+        } catch (e) { /* cross-origin link; leave it alone */ }
+    });
+
+    async function loadPageSigns() {
+        try {
+            const res = await fetch(`${PAGES_DIR}/`);
+            if (!res.ok) throw new Error(`fetching ${PAGES_DIR}/ returned ${res.status}`);
+            const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+
+            // listing hrefs may be relative or absolute and URL-encoded, so reduce
+            // each one to just its decoded file name (last path segment). Links
+            // ending in "/" are folders or the parent link, so they drop out.
+            const fileNames = [...doc.querySelectorAll('a[href]')]
+                .map(a => a.getAttribute('href').split(/[?#]/)[0])
+                .filter(href => !href.endsWith('/'))
+                .map(href => decodeURIComponent(href.split('/').pop()))
+                .filter(name => /\.html$/i.test(name));
+
+            fileNames.forEach(name => {
+                const sign = addSign(pageNameToLabel(name));
+                sign.addEventListener('click', () => {
+                    openPage(`${PAGES_DIR}/${encodeURIComponent(name)}`, pageNameToLabel(name));
+                });
+            });
+        } catch (e) {
+            console.warn('loadPageSigns: could not load pages', e);
+        }
+    }
+
+    loadPageSigns();
+
 })();
 
 (function INTRO_SEQUENCER() {
@@ -902,16 +1042,6 @@
             inputEl = built.input;
         }
 
-        // Guard against a font-loading race: if JetBrains Mono (or whichever
-        // fallback ends up used) hasn't finished loading/parsing yet, typed
-        // glyphs can paint blank (correct monospace advance width reserved,
-        // but no ink) until the font resolves mid-typing. document.fonts.ready
-        // resolves once the page's already-triggered font loads have settled,
-        // so waiting on it before revealing/focusing the console means the
-        // font is guaranteed ready by the time the user can type into it -
-        // this closes the race instead of hoping it doesn't happen.
-        // document.fonts is undefined in very old browsers - fall back to
-        // opening immediately rather than breaking the console for them.
         const ready = window.document.fonts ? window.document.fonts.ready : Promise.resolve();
 
         ready.then(() => {
@@ -930,6 +1060,3 @@
     window.openDevConsole = openDevConsole;
     window.closeDevConsole = closeDevConsole;
 })();
-
-addSign('Coming Soon');
-addSign('Coming Soon');

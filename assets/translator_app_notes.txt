@@ -1,0 +1,5 @@
+I frankly had no idea how to do this.  So I basically just researched how to make apps other than electron, selected numpy, and told Claude to make a translator app that displays CC on screen.  It's pretty awful honestly.
+
+I would not recommend using.  I had basically no part in making this, and its not a very useful app.  The translator doesn't interpret phrases and display then, instead it translates at set intervals, which is awful.  It also translates wrong half the time, when I tested it with Romanian, my second language.
+
+If you really want to try it, I only built it for windows 11, and no, I don't have the source code anymore.

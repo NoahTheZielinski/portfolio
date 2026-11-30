@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Project Status</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="status.css">
+</head>
+<body>
+<div id="status-page">
+
+    <header id="project" data-status="done" data-progress="100">
+        <h1>Black Overlay App</h1>
+        <p class="badge" id="project-badge"></p>
+        <p class="summary">An electron powered app designed to completely cover the screen with a black overlay.</p>
+        <div id="ai" data-ai="yes" data-level="1">
+            <p class="ai-line"><span class="ai-label">AI involvement:</span> <strong class="ai-answer"></strong>
+                <span class="ai-pips" aria-hidden="true"></span></p>
+            <p class="ai-meaning"></p>
+            <p class="ai-desc">Used AI to setup electron, learn documentation and debug. Programming and architecturing, as well as design direction done by me.</p>
+        </div>
+        <div class="progress"><div class="progress-fill"></div></div>
+        <dl class="meta">
+            <div><dt>Owner</dt><dd>Noah Zielinski</dd></div>
+            <div><dt>Updated</dt><dd>2025-12-27</dd></div>
+            <div><dt>Next milestone</dt><dd>User Experience Improvement</dd></div>
+        </dl>
+        <ul class="milestones">
+            <li class="done">Prototype</li>
+            <li class="done">Core features</li>
+            <li class="done">Testing</li>
+            <li class="done">Beta release</li>
+        </ul>
+    </header>
+    <main id="panels">
+        <section class="panel" data-type="txt" data-title="Notes" data-src="..\assets\black_overlay_notes.txt" data-wide></section>
+
+        <section class="panel" data-type="github" data-title="Repository" data-repo="https://github.com/NoahTheZielinski/black_overlay_app" data-wide></section>
+    </main>
+
+</div>
+<script src="status.js"></script>
+</body>
+</html>

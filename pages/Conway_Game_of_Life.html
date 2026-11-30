@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Project Status</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="status.css">
+</head>
+<body>
+<div id="status-page">
+
+    <header id="project" data-status="paused" data-progress="80">
+        <h1>Desmos Conway's Game of Life</h1>
+        <p class="badge" id="project-badge"></p>
+        <p class="summary">You know Desmos?  Yeah, well, Its a game engine.  And I used it to recreate conway's game of life.</p>
+        <div id="ai" data-ai="no">
+            <p class="ai-line"><span class="ai-label">AI involvement:</span> <strong class="ai-answer">None</strong>
+                <span class="ai-pips" aria-hidden="true"></span></p>
+            <p class="ai-meaning"></p>
+            <p class="ai-desc">Nothing.</p>
+        </div>
+        <div class="progress"><div class="progress-fill"></div></div>
+        <dl class="meta">
+            <div><dt>Owner</dt><dd>Noah Zielinski</dd></div>
+            <div><dt>Updated</dt><dd>2026-08-10</dd></div>
+            <div><dt>Next milestone</dt><dd>Optimize</dd></div>
+        </dl>
+        <ul class="milestones">
+            <li class="done">Prototype</li>
+            <li class="done">Core features</li>
+            <li class="done">Launch</li>
+            <li class="current">Optimize</li>
+        </ul>
+    </header>
+
+    <main id="panels">
+        <section class="panel" data-type="txt" data-title="Notes" data-src="..\assets\conway_goi_notes.txt" data-wide></section>
+        <section class="panel" data-type="embed" data-title="Desmos Graph" data-src="https://www.desmos.com/calculator/fipemkf6vk?embed" data-wide></section>
+
+        <section class="panel" data-type="github" data-title="Repository" data-repo="" data-wide></section>
+    </main>
+
+</div>
+<script src="status.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+I had a lot of fun making this portfolio.  Try finding all the achievements!
+
+My first portfolio website dynamicaly loaded from firebase.  I actually didn't like it.  It felt too generic, and didn't look nice.  So this one, I decided, would be a completely static page.  I would provide it all the information it needs.
+
+Achievement hint: Try the konami code!
+Achievement hint: Can you open the dev console?
