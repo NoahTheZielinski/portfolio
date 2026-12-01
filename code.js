@@ -116,6 +116,7 @@ const signpostApi = (function SIGNPOST_HANDLER() {
     }
 
     const getPostLength = () => postLength;
+    const resetPostLength = () => setPostLength(DEFAULT_POST_LENGTH);
 
     // ---- the bottom of the post, as a screen-space target ----
 
@@ -541,6 +542,7 @@ const signpostApi = (function SIGNPOST_HANDLER() {
         isOnPost,
         setPostLength,
         getPostLength,
+        resetPostLength,
         isOverPostBottom,
     });
 })();

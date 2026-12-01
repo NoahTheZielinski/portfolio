@@ -11,7 +11,17 @@ export function createAchievements({ showCard }) {
         eternal:      { name: 'Eternal',      bg: '#1c1c1c', txt: '#cccccc', brdr: '#ffffff' },
     };
 
-    const registry = { 'Newcomer': { rarity: 'common' } };
+    // onRemove({ name, quiet }) is an optional cleanup that runs when an achievement is
+    // removed (remove / clear), undoing whatever earning it switched on.
+    // quiet = the removal is part of a bigger action, so skip anything disruptive (like a reload).
+    const RELOAD_DELAY_MS = 500; // lets the console's reply be seen before the page goes
+
+    const registry = {
+        'Newcomer': {
+            rarity: 'common',
+            onRemove: ({ quiet }) => { if (!quiet) setTimeout(() => location.reload(), RELOAD_DELAY_MS); },
+        },
+    };
     const STORAGE_KEY = 'earnedAchievements';
 
     function loadEarned() {
@@ -37,7 +47,10 @@ export function createAchievements({ showCard }) {
 
     function register(defs) {
         for (const [name, def] of Object.entries(defs)) {
-            if (!registry[name] && LEVELS[def.rarity]) registry[name] = { rarity: def.rarity };
+            if (!LEVELS[def.rarity]) continue;
+            if (!registry[name]) registry[name] = { rarity: def.rarity };
+            // always take the newest cleanup: a payload that re-ran owns the live state
+            if (def.onRemove) registry[name].onRemove = def.onRemove;
         }
     }
 
@@ -46,14 +59,28 @@ export function createAchievements({ showCard }) {
     const levelName = (rarity) => (LEVELS[rarity] ? LEVELS[rarity].name : rarity);
     const getEarnedRaw = () => [...earned.values()];
 
-    function clear() {
-        earned.clear();
-        saveEarned();
+    // achievements that aren't registered this session have nothing running, so nothing to undo
+    function runCleanup(name, quiet) {
+        const entry = registry[name];
+        if (!entry || !entry.onRemove) return;
+        try {
+            entry.onRemove({ name, quiet });
+        } catch (e) {
+            console.warn(`achievements: cleanup for "${name}" failed`, e);
+        }
     }
 
-    function remove(name) {
+    function clear({ quiet = false } = {}) {
+        const names = [...earned.keys()];
+        earned.clear();
+        saveEarned();
+        names.forEach(name => runCleanup(name, quiet));
+    }
+
+    function remove(name, { quiet = false } = {}) {
         if (!earned.delete(name)) return false;
         saveEarned();
+        runCleanup(name, quiet);
         return true;
     }
 
