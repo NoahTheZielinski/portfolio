@@ -786,6 +786,9 @@ const data = (function DYNAMIC_LOADER() {
     return Object.freeze({ push, last });
 })();
 
+// once per load: did the saved achievements still match their stamp
+document.addEventListener('DOMContentLoaded', () => data.push(achievements.intact ? 'state:0' : 'state:1'));
+
 (function INPUT_TOKENS() {
     // Token vocabulary - what the loader's entries are matched against:
     //   keyboard  'ArrowUp', 'b', ' ' ...         e.key (single characters lowercased)
@@ -796,6 +799,7 @@ const data = (function DYNAMIC_LOADER() {
     //   link      'link:<page>:<host>'            a link to another site was clicked inside a page
     //             (<page> = its file name, lowercased, letters and digits only; <host> without 'www.')
     //   inspector 'inspector:open'                the browser's web inspector was probably opened
+    //   state     'state:0' | 'state:1'           once per load, from the stored-data check
     // Mouse and wheel tokens get '@<zone>' on the end when they happen on a named zone
     // (e.g. 'mouse:left:down@post-bottom'); anywhere else they stay bare.
 

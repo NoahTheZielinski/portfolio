@@ -1,3 +1,19 @@
+// Stamps the saved list so a load can tell whether it was changed outside the page.
+// A small 53-bit string hash (cyrb53): it only has to notice edits, not resist anyone.
+const STAMP_SALT = 'wayfarer';
+function stamp(text) {
+    const str = STAMP_SALT + text;
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < str.length; i++) {
+        const ch = str.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
 export function createAchievements({ showCard }) {
     const LEVELS = {
         common:       { name: 'Common',       bg: '#1a2e05', txt: '#e3ffb8', brdr: '#84cc16' },
@@ -23,27 +39,43 @@ export function createAchievements({ showCard }) {
         },
     };
     const STORAGE_KEY = 'earnedAchievements';
+    const STAMP_KEY = 'achievementStamp';
 
+    // ok = the saved list still matches its stamp. An empty store has nothing to check.
     function loadEarned() {
+        let raw, stored;
         try {
-            const raw = localStorage.getItem(STORAGE_KEY);
+            raw = localStorage.getItem(STORAGE_KEY);
+            stored = localStorage.getItem(STAMP_KEY);
+        } catch (e) {
+            return { map: new Map(), ok: true }; // storage blocked
+        }
+
+        try {
             const parsed = raw ? JSON.parse(raw) : [];
             const entries = Array.isArray(parsed)
                 ? parsed.filter(e => e && typeof e.name === 'string')
                 : [];
-            return new Map(entries.map(e => [e.name, e]));
+            return { map: new Map(entries.map(e => [e.name, e])), ok: raw === null || stamp(raw) === stored };
         } catch (e) {
-            return new Map();
+            return { map: new Map(), ok: false };
         }
     }
 
+    // After a failed check the stamps written from then on stay wrong, so the list can't
+    // pass again by simply being saved. Clearing everything starts over.
+    let stale = false;
+
     function saveEarned() {
         try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify([...earned.values()]));
+            const raw = JSON.stringify([...earned.values()]);
+            localStorage.setItem(STORAGE_KEY, raw);
+            localStorage.setItem(STAMP_KEY, stamp(stale ? raw + '\0' : raw));
         } catch (e) { /* storage blocked */ }
     }
 
-    const earned = loadEarned();
+    const { map: earned, ok: intact } = loadEarned();
+    stale = !intact;
 
     // Progress toward an achievement (e.g. which stops have been visited), kept apart from the
     // achievement itself. Removing or clearing an achievement wipes its progress even if the
@@ -102,6 +134,7 @@ export function createAchievements({ showCard }) {
     function clear({ quiet = false } = {}) {
         const names = [...earned.keys()];
         earned.clear();
+        stale = false;
         saveEarned();
         for (const key of Object.keys(progress)) delete progress[key];
         saveProgress();
@@ -133,5 +166,5 @@ export function createAchievements({ showCard }) {
         });
     }
 
-    return Object.freeze({ register, isRegistered, registeredNames, has, unlock, remove, clear, getEarnedRaw, getProgress, setProgress, levelName });
+    return Object.freeze({ intact, register, isRegistered, registeredNames, has, unlock, remove, clear, getEarnedRaw, getProgress, setProgress, levelName });
 }
