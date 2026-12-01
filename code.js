@@ -479,7 +479,7 @@ const signpostApi = (function SIGNPOST_HANDLER() {
                 return;
             }
 
-            // forward keys typed inside the iframe so the secret sequences still work
+            // forward keys typed inside the iframe so the main page still sees them
             win.addEventListener('keydown', (e) => {
                 window.dispatchEvent(new KeyboardEvent('keydown', {
                     key: e.key,
@@ -731,44 +731,44 @@ const showCard = (function CARD_SYSTEM() {
 const achievements = createAchievements({ showCard });
 document.addEventListener('DOMContentLoaded', () => achievements.unlock('Newcomer'));
 
-const secrets = (function SECRET_LOADER() {
+const data = (function DYNAMIC_LOADER() {
     const enc = new TextEncoder();
     const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
     const toHex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 
-    // the only things a decrypted payload can touch
+    // the only things loaded modules can touch
     const api = Object.freeze({ achievements, signpost: signpostApi });
 
-    const MAX_LEN = Math.max(0, ...BLOBS.map(b => b.len));
+    const MAX_LEN = Math.max(0, ...BLOBS.map(e => e.len));
     const history = []; // the most recent input tokens, oldest first
     const handlers = new Map();
 
-    async function decrypt(blob, attempt) {
-        const mat = await crypto.subtle.importKey('raw', enc.encode(attempt), 'PBKDF2', false, ['deriveKey']);
+    async function load(entry, seq) {
+        const mat = await crypto.subtle.importKey('raw', enc.encode(seq), 'PBKDF2', false, ['deriveKey']);
         const key = await crypto.subtle.deriveKey(
-            { name: 'PBKDF2', salt: unb64(blob.salt), iterations: 200000, hash: 'SHA-256' },
+            { name: 'PBKDF2', salt: unb64(entry.salt), iterations: 200000, hash: 'SHA-256' },
             mat, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-        const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(blob.iv) }, key, unb64(blob.data));
+        const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(entry.iv) }, key, unb64(entry.data));
         return new Function('api', new TextDecoder().decode(plain))(api);
     }
 
-    async function check(blob, i, snapshot) {
-        if (snapshot.length < blob.len) return;
-        const attempt = snapshot.slice(-blob.len).join(',');
+    async function check(entry, i, snapshot) {
+        if (snapshot.length < entry.len) return;
+        const seq = snapshot.slice(-entry.len).join(',');
 
-        const digest = await crypto.subtle.digest('SHA-256', enc.encode(attempt));
-        if (toHex(digest).slice(0, 4) !== blob.tag) return;
+        const digest = await crypto.subtle.digest('SHA-256', enc.encode(seq));
+        if (toHex(digest).slice(0, 4) !== entry.tag) return;
 
         try {
-            if (!handlers.has(i)) handlers.set(i, decrypt(blob, attempt));
+            if (!handlers.has(i)) handlers.set(i, load(entry, seq));
             (await handlers.get(i))();
         } catch {
             handlers.delete(i);
         }
     }
 
-    // Every input is a string token, and a secret is a sequence of them (joined
-    // with ',' they're the passphrase). INPUT_TOKENS below turns events into tokens.
+    // Every input is a string token; entries match on a run of the latest tokens joined
+    // with ','. INPUT_TOKENS below turns events into tokens.
     // replacePrefix: if the newest token starts with it, that token is swapped out
     // instead of a new one being added (used so a long hover is one entry, not many).
     function push(token, { replacePrefix = null } = {}) {
@@ -776,7 +776,7 @@ const secrets = (function SECRET_LOADER() {
         history.push(token);
         if (history.length > MAX_LEN) history.shift();
         const snapshot = history.slice();
-        BLOBS.forEach((blob, i) => check(blob, i, snapshot));
+        BLOBS.forEach((entry, i) => check(entry, i, snapshot));
     }
 
     const last = () => history[history.length - 1];
@@ -785,7 +785,7 @@ const secrets = (function SECRET_LOADER() {
 })();
 
 (function INPUT_TOKENS() {
-    // Token vocabulary - what the triggers in build.mjs are made of:
+    // Token vocabulary - what the loader's entries are matched against:
     //   keyboard  'ArrowUp', 'b', ' ' ...         e.key (single characters lowercased)
     //   mouse     'mouse:<button>:<down|up>'      button = left | middle | right | back | forward
     //   wheel     'wheel:<up|down|left|right>'    one token per scroll gesture, not per tick
@@ -797,7 +797,7 @@ const secrets = (function SECRET_LOADER() {
     // Mouse and wheel tokens get '@<zone>' on the end when they happen on a named zone
     // (e.g. 'mouse:left:down@post-bottom'); anywhere else they stay bare.
 
-    // named screen regions. Add one here, then use its name in a trigger. First match wins,
+    // named screen regions. Add one here, then use its name in a token. First match wins,
     // so list more specific zones first.
     const ZONES = {
         'post-bottom': (x, y) => signpostApi.isOverPostBottom(x, y),
@@ -817,7 +817,7 @@ const secrets = (function SECRET_LOADER() {
     // ---- keyboard ----
 
     window.addEventListener('keydown', (e) => {
-        secrets.push(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+        data.push(e.key.length === 1 ? e.key.toLowerCase() : e.key);
     });
 
     // ---- mouse buttons ----
@@ -827,7 +827,7 @@ const secrets = (function SECRET_LOADER() {
     for (const [type, action] of [['mousedown', 'down'], ['mouseup', 'up']]) {
         window.addEventListener(type, (e) => {
             const button = BUTTON_NAMES[e.button];
-            if (button) secrets.push(atZone(`mouse:${button}:${action}`, e.clientX, e.clientY));
+            if (button) data.push(atZone(`mouse:${button}:${action}`, e.clientX, e.clientY));
         }, true);
     }
 
@@ -844,9 +844,9 @@ const secrets = (function SECRET_LOADER() {
         const token = atZone(`wheel:${dir}`, e.clientX, e.clientY);
 
         const now = performance.now();
-        const continuing = secrets.last() === token && now - lastWheelTime < WHEEL_GESTURE_GAP;
+        const continuing = data.last() === token && now - lastWheelTime < WHEEL_GESTURE_GAP;
         lastWheelTime = now;
-        if (!continuing) secrets.push(token);
+        if (!continuing) data.push(token);
     }, { passive: true });
 
     // ---- hover ----
@@ -871,7 +871,7 @@ const secrets = (function SECRET_LOADER() {
         const seconds = Math.min(HOVER_MAX_SECONDS, Math.floor((performance.now() - hover.since) / 1000));
         while (hover.seconds < seconds) {
             hover.seconds++;
-            secrets.push(`hover:${hover.zone}:${hover.seconds}s`, { replacePrefix: `hover:${hover.zone}:` });
+            data.push(`hover:${hover.zone}:${hover.seconds}s`, { replacePrefix: `hover:${hover.zone}:` });
         }
         // at the cap, stop counting but keep `hover` so moving inside the zone doesn't restart it
         if (hover.seconds >= HOVER_MAX_SECONDS) clearInterval(hover.timer);
@@ -895,7 +895,7 @@ const secrets = (function SECRET_LOADER() {
 
     // ---- pages ----
 
-    window.addEventListener('signpost:open', () => secrets.push('page:open'));
+    window.addEventListener('signpost:open', () => data.push('page:open'));
 
     window.addEventListener('page:link', (e) => {
         let url;
@@ -903,7 +903,7 @@ const secrets = (function SECRET_LOADER() {
         if (!url.hostname || url.origin === window.location.origin) return; // mailto:, #anchors, own pages
 
         const page = e.detail.page.replace(/\.html$/i, '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        if (page) secrets.push(`link:${page}:${url.hostname.replace(/^www\./, '')}`);
+        if (page) data.push(`link:${page}:${url.hostname.replace(/^www\./, '')}`);
     });
 
     // ---- web inspector ----
@@ -916,7 +916,7 @@ const secrets = (function SECRET_LOADER() {
 
     window.addEventListener('keydown', (e) => {
         const chord = (e.ctrlKey && e.shiftKey) || (e.metaKey && (e.shiftKey || e.altKey));
-        if (e.key === 'F12' || (chord && INSPECTOR_CODES.has(e.code))) secrets.push(INSPECTOR_TOKEN);
+        if (e.key === 'F12' || (chord && INSPECTOR_CODES.has(e.code))) data.push(INSPECTOR_TOKEN);
     });
 
     const DOCK_WIDTH_GROWTH = 250;
@@ -940,7 +940,7 @@ const secrets = (function SECRET_LOADER() {
         }
 
         const open = now.w - baseline.w > DOCK_WIDTH_GROWTH || now.h - baseline.h > DOCK_HEIGHT_GROWTH;
-        if (open && !dockedOpen) secrets.push(INSPECTOR_TOKEN); // once per opening, not on every resize while it's up
+        if (open && !dockedOpen) data.push(INSPECTOR_TOKEN); // once per opening, not on every resize while it's up
         dockedOpen = open;
 
         // the closed-inspector gap is the smallest one seen

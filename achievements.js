@@ -47,7 +47,7 @@ export function createAchievements({ showCard }) {
 
     // Progress toward an achievement (e.g. which stops have been visited), kept apart from the
     // achievement itself. Removing or clearing an achievement wipes its progress even if the
-    // payload that wrote it isn't loaded this session, so it can't just hand the achievement back.
+    // module that wrote it isn't loaded this session, so it can't just hand the achievement back.
     const PROGRESS_KEY = 'achievementProgress';
 
     function loadProgress() {
@@ -77,7 +77,7 @@ export function createAchievements({ showCard }) {
         for (const [name, def] of Object.entries(defs)) {
             if (!LEVELS[def.rarity]) continue;
             if (!registry[name]) registry[name] = { rarity: def.rarity };
-            // always take the newest cleanup: a payload that re-ran owns the live state
+            // always take the newest cleanup: a module that re-ran owns the live state
             if (def.onRemove) registry[name].onRemove = def.onRemove;
         }
     }
