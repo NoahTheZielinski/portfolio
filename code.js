@@ -42,41 +42,113 @@ import { BLOBS } from './data.js';
     });
 })();
 
-(function SIGNPOST_HANDLER() {
+const signpostApi = (function SIGNPOST_HANDLER() {
     const signpost = document.getElementById('signpost');
-
-    window.addEventListener('scroll', () => {
-        document.querySelector('#signpost rect').classList.add('grown');
-        signpost.classList.add('grown');
-    }, { once: true });
-
     const svg = document.querySelector('#signpost svg');
     const poleRect = document.querySelector('#signpost rect');
+
+    // offset/rotated signs can poke outside the viewBox, so don't clip them
+    svg.style.overflow = 'visible';
+
     const POLE_X = 100;
-    const INITIAL_VISIBLE_Y = parseFloat(poleRect.getAttribute('y')) + 60;
+    const POLE_Y = parseFloat(poleRect.getAttribute('y'));
+    const POLE_LEFT = parseFloat(poleRect.getAttribute('x'));
+    const POLE_RIGHT = POLE_LEFT + parseFloat(poleRect.getAttribute('width'));
+    const INITIAL_VISIBLE_Y = POLE_Y + 60;
     const SIGN_START_Y = 30;
-    const SIGN_GAP = 6;
+    const SIGN_GAP = 4;              // space between stacked signs (stroke is 2, so ~2 units of visible air)
+    const LEFT_STAGGER = 14;         // left column starts this far below the right one, once
     const SIGN_WIDTH = 70;
     const SIGN_HEIGHT = 16;
     const SIGN_POINT = 6;
-    const MAX_CHARS_PER_LINE = 10;
-    const LINE_HEIGHT = 12;
-    const FONT_SIZE = 11;
 
-    let signCount = 0;
-    const nextY = { right: SIGN_START_Y, left: SIGN_START_Y };
+    const BASE_FONT_SIZE = 9;
+    const MAX_SHRINK = 1.5;          // font may shrink by up to this much
+    const FONT_STEP = 0.125;         // how finely to check for a squish
+    const TEXT_AREA_WIDTH = 66;      // usable text width inside a sign (viewBox units)
+    const CHAR_WIDTH_EM = 0.6;       // monospace glyph width as a fraction of font size
+    const LINE_HEIGHT_RATIO = 1.2;
+    const BASELINE_DROP_RATIO = 3 / 11; // same baseline nudge the old "- 3" gave at size 11
+
+    const DEFAULT_POST_LENGTH = 180; // grown length of the post, in viewBox units
+    const ON_POST_TOLERANCE = 0.5;   // how close counts as touching the post
+
+    let postLength = DEFAULT_POST_LENGTH;
+    let grown = false;
+
+    // one entry per sign, in creation order
+    const signs = [];
+    const nextY = { right: SIGN_START_Y, left: SIGN_START_Y + LEFT_STAGGER };
 
     const BOTTOM_PADDING = 20;
     const viewBoxParts = svg.getAttribute('viewBox').split(' ').map(Number);
     const [VB_X, VB_Y, VB_WIDTH] = viewBoxParts;
     const containerWidthPx = signpost.getBoundingClientRect().width || parseFloat(getComputedStyle(signpost).width);
 
-    const POLE_Y = parseFloat(poleRect.getAttribute('y'));
-    const POLE_HEIGHT_GROWN = 180;
+    function grow() {
+        if (grown) return;
+        grown = true;
+        poleRect.classList.add('grown');
+        signpost.classList.add('grown');
+        applyPostLength();
+    }
+
+    window.addEventListener('scroll', grow, { once: true });
+
+    // ---- post length ----
+
+    function applyPostLength() {
+        // before the post has grown, CSS owns the height; after, this does
+        // (setting it inline still animates through the CSS height transition)
+        if (grown) poleRect.style.height = `${postLength}px`;
+        resizeSignpost();
+    }
+
+    // instant skips the CSS height transition (so the post can follow a cursor)
+    // and counts as the post having grown, even if the page hasn't been scrolled yet
+    function setPostLength(length, { instant = false } = {}) {
+        const n = Number(length);
+        if (!Number.isFinite(n) || n < 0) return;
+        postLength = n;
+        poleRect.style.transition = instant ? 'none' : '';
+        if (instant) grow();
+        applyPostLength();
+    }
+
+    const getPostLength = () => postLength;
+
+    // ---- the bottom of the post, as a screen-space target ----
+
+    const POST_BOTTOM_ZONE = 10;   // how far up from the post's end counts as "the bottom", in viewBox units
+    const POST_BOTTOM_SLACK = 6;   // extra px of forgiveness around that zone
+
+    // true if this screen point is on the bottom end of the post - and not covered
+    // by a sign, an overlay, or an opened page
+    function isOverPostBottom(clientX, clientY) {
+        if (!signpost.classList.contains('visible')) return false;
+        if (document.getElementById('page-content').classList.contains('hidden')) return false;
+
+        const r = poleRect.getBoundingClientRect();
+        const pxPerUnit = r.width / (POLE_RIGHT - POLE_LEFT);
+        const inX = clientX >= r.left - POST_BOTTOM_SLACK && clientX <= r.right + POST_BOTTOM_SLACK;
+        const inY = clientY >= r.bottom - POST_BOTTOM_ZONE * pxPerUnit && clientY <= r.bottom + POST_BOTTOM_SLACK;
+        if (!inX || !inY) return false;
+
+        const hit = document.elementFromPoint(clientX, clientY);
+        return !!hit && signpost.contains(hit) && !hit.closest('.signpost-sign');
+    }
+
+    // ---- sizing ----
 
     function resizeSignpost() {
-        const poleBottom = POLE_Y + POLE_HEIGHT_GROWN;
-        const tallestBottom = Math.max(nextY.right, nextY.left, poleBottom);
+        const poleBottom = POLE_Y + postLength;
+        let tallestBottom = Math.max(nextY.right, nextY.left, poleBottom);
+
+        // offset/rotated signs can hang below everything else
+        for (const s of signs) {
+            for (const [, py] of transformedPoints(s)) tallestBottom = Math.max(tallestBottom, py);
+        }
+
         const newViewBoxHeight = tallestBottom + BOTTOM_PADDING;
 
         svg.setAttribute('viewBox', `${VB_X} ${VB_Y} ${VB_WIDTH} ${newViewBoxHeight}`);
@@ -86,6 +158,8 @@ import { BLOBS } from './data.js';
     }
 
     resizeSignpost();
+
+    // ---- text fitting ----
 
     function wrapText(text, maxChars) {
         const words = text.split(/\s+/).filter(Boolean);
@@ -124,32 +198,67 @@ import { BLOBS } from './data.js';
         return lines.length ? lines : [''];
     }
 
-    function addSign(text) {
-        const index = signCount++;
-        const side = index % 2 === 0 ? 'right' : 'left';
+    // Tries the base font size first, then every FONT_STEP smaller down to
+    // BASE_FONT_SIZE - MAX_SHRINK. Returns the largest font size that reaches
+    // the fewest lines, so text only shrinks when shrinking actually saves a line.
+    function fitText(text) {
+        let best = null;
+        const steps = Math.round(MAX_SHRINK / FONT_STEP);
 
-        const lines = wrapText(text, MAX_CHARS_PER_LINE);
-        const signHeight = Math.max(SIGN_HEIGHT, lines.length * LINE_HEIGHT + 6);
-        const leftOffset = side === 'left' ? signHeight / 2 : 0;
+        for (let i = 0; i <= steps; i++) {
+            const fontSize = BASE_FONT_SIZE - i * FONT_STEP;
+            // the 1e-6 guards against float error, e.g. 66 / (0.6 * 11) coming out as 9.999999999999998
+            const maxChars = Math.floor(TEXT_AREA_WIDTH / (CHAR_WIDTH_EM * fontSize) + 1e-6);
+            const lines = wrapText(text, maxChars);
+
+            // strictly fewer lines only, so the first (largest) size wins ties
+            if (!best || lines.length < best.lines.length) best = { fontSize, lines };
+        }
+        return best;
+    }
+
+    // ---- sign shapes (arrays of [x, y]) ----
+
+    function signPointsRight(poleX, y, height) {
+        const x0 = poleX;
+        const x1 = poleX + SIGN_WIDTH;
+        const xTip = x1 + SIGN_POINT;
+        const yMid = y + height / 2;
+        return [[x0, y], [x1, y], [xTip, yMid], [x1, y + height], [x0, y + height]];
+    }
+
+    function signPointsLeft(poleX, y, height) {
+        const x0 = poleX;
+        const x1 = poleX - SIGN_WIDTH;
+        const xTip = x1 - SIGN_POINT;
+        const yMid = y + height / 2;
+        return [[x0, y], [x1, y], [xTip, yMid], [x1, y + height], [x0, y + height]];
+    }
+
+    // ---- adding signs ----
+
+    function addSign(text) {
+        const side = signs.length % 2 === 0 ? 'right' : 'left';
+
+        const { fontSize, lines } = fitText(text);
+        const lineHeight = fontSize * LINE_HEIGHT_RATIO;
+        const signHeight = Math.max(SIGN_HEIGHT, lines.length * lineHeight + 6);
 
         const y = nextY[side];
-        nextY[side] = y + signHeight + leftOffset + SIGN_GAP;
+        nextY[side] = y + signHeight + SIGN_GAP;
 
         const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
         g.classList.add('signpost-sign');
         g.dataset.side = side;
         g.style.cursor = 'pointer';
 
-        if (y + signHeight + leftOffset > INITIAL_VISIBLE_Y) {
-            g.classList.add('sign-hidden');
-        }
-
+        const attachX = side === 'right' ? POLE_X : POLE_X - 10;
         const points = side === 'right'
-            ? signPointsRight(POLE_X, y, signHeight)
-            : signPointsLeft(POLE_X - 10, y, leftOffset, signHeight);
+            ? signPointsRight(attachX, y, signHeight)
+            : signPointsLeft(attachX, y, signHeight);
 
         const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-        polygon.setAttribute('points', points);
+        polygon.setAttribute('points', points.map(p => p.join(',')).join(' '));
         polygon.setAttribute('fill', 'rgba(0,0,0,0)');
         polygon.setAttribute('stroke', 'var(--brdr-shadow)');
         polygon.setAttribute('stroke-width', '2');
@@ -158,47 +267,131 @@ import { BLOBS } from './data.js';
         const textX = side === 'right' ? POLE_X + 4 : POLE_X - 14;
         const textAnchor = side === 'right' ? 'start' : 'end';
 
-        const blockHeight = lines.length * LINE_HEIGHT;
-        const firstLineY = y + (signHeight - blockHeight) / 2 + LINE_HEIGHT - 3 + leftOffset;
+        const blockHeight = lines.length * lineHeight;
+        const firstLineY = y + (signHeight - blockHeight) / 2 + lineHeight - fontSize * BASELINE_DROP_RATIO;
 
         const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
         label.setAttribute('x', textX);
         label.setAttribute('y', firstLineY);
         label.setAttribute('text-anchor', textAnchor);
         label.setAttribute('fill', 'var(--txt-normal)');
-        label.setAttribute('font-size', String(FONT_SIZE));
+        label.setAttribute('font-size', String(fontSize));
 
         lines.forEach((line, i) => {
             const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
             tspan.setAttribute('x', textX);
-            tspan.setAttribute('dy', i === 0 ? '0' : String(LINE_HEIGHT));
+            tspan.setAttribute('dy', i === 0 ? '0' : String(lineHeight));
             tspan.textContent = line;
             label.appendChild(tspan);
         });
 
         g.appendChild(polygon);
         g.appendChild(label);
-
         svg.appendChild(g);
+
+        const sign = {
+            g, side, y, height: signHeight, points,
+            pivot: [attachX, y + signHeight / 2], // where the sign meets the post; rotation swings about this
+            dx: 0, dy: 0, rotation: 0,
+        };
+        signs.push(sign);
+        updateHiddenState(sign);
         resizeSignpost();
         return g;
     }
 
-    function signPointsRight(poleX, y, height) {
-        const x0 = poleX;
-        const x1 = poleX + SIGN_WIDTH;
-        const xTip = x1 + SIGN_POINT;
-        const yMid = y + height / 2;
-        return `${x0},${y} ${x1},${y} ${xTip},${yMid} ${x1},${y + height} ${x0},${y + height}`;
+    // ---- per-sign offset / rotation ----
+
+    // a sign can be given as the element addSign returned, or its creation index
+    function getSign(ref) {
+        const s = typeof ref === 'number' ? signs[ref] : signs.find(x => x.g === ref);
+        if (!s) throw new Error('signpost: no such sign');
+        return s;
     }
 
-    function signPointsLeft(poleX, y, offset, height) {
-        const x0 = poleX;
-        const x1 = poleX - SIGN_WIDTH;
-        const xTip = x1 - SIGN_POINT;
-        const yMid = y + height / 2 + offset;
-        return `${x0},${y + offset} ${x1},${y + offset} ${xTip},${yMid} ${x1},${y + height + offset} ${x0},${y + height + offset}`;
+    // signs that start below the post's initial (un-grown) end stay faded out until it grows
+    function updateHiddenState(s) {
+        s.g.classList.toggle('sign-hidden', s.y + s.height + s.dy > INITIAL_VISIBLE_Y);
     }
+
+    function applySignTransform(s) {
+        const parts = [];
+        if (s.dx || s.dy) parts.push(`translate(${s.dx} ${s.dy})`);
+        if (s.rotation) parts.push(`rotate(${s.rotation} ${s.pivot[0]} ${s.pivot[1]})`);
+        if (parts.length) s.g.setAttribute('transform', parts.join(' '));
+        else s.g.removeAttribute('transform');
+
+        updateHiddenState(s);
+        resizeSignpost();
+    }
+
+    // absolute offset from the sign's resting spot, in viewBox units (+x right, +y down)
+    function setSignOffset(ref, dx = 0, dy = 0) {
+        const s = getSign(ref);
+        s.dx = Number(dx) || 0;
+        s.dy = Number(dy) || 0;
+        applySignTransform(s);
+    }
+
+    // absolute rotation in degrees (+ is clockwise), swinging about where the sign meets the post
+    function setSignRotation(ref, degrees = 0) {
+        const s = getSign(ref);
+        s.rotation = Number(degrees) || 0;
+        applySignTransform(s);
+    }
+
+    function resetSign(ref) {
+        const s = getSign(ref);
+        s.dx = s.dy = s.rotation = 0;
+        applySignTransform(s);
+    }
+
+    // the sign's outline in svg coordinates after offset + rotation
+    function transformedPoints(s) {
+        const rad = s.rotation * Math.PI / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const [px, py] = s.pivot;
+        return s.points.map(([x, y]) => [
+            px + (x - px) * cos - (y - py) * sin + s.dx,
+            py + (x - px) * sin + (y - py) * cos + s.dy,
+        ]);
+    }
+
+    // ---- is a sign on the post? ----
+
+    // separating-axis test: both shapes are convex, so they overlap unless some axis separates them
+    function polygonTouchesRect(poly, r, tol) {
+        const rectPts = [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]];
+        const axes = [[1, 0], [0, 1]];
+        for (let i = 0; i < poly.length; i++) {
+            const [ax, ay] = poly[i];
+            const [bx, by] = poly[(i + 1) % poly.length];
+            const len = Math.hypot(bx - ax, by - ay);
+            if (len > 0) axes.push([-(by - ay) / len, (bx - ax) / len]);
+        }
+
+        const range = (pts, [nx, ny]) => {
+            const v = pts.map(([x, y]) => x * nx + y * ny);
+            return [Math.min(...v), Math.max(...v)];
+        };
+
+        return axes.every(axis => {
+            const [aMin, aMax] = range(poly, axis);
+            const [bMin, bMax] = range(rectPts, axis);
+            return aMax >= bMin - tol && bMax >= aMin - tol;
+        });
+    }
+
+    // true if the sign touches or overlaps the post. Uses the post's full length
+    // (even before it has grown) and the sign's offset + rotation.
+    function isOnPost(ref) {
+        const s = getSign(ref);
+        const post = { x0: POLE_LEFT, y0: POLE_Y, x1: POLE_RIGHT, y1: POLE_Y + postLength };
+        return polygonTouchesRect(transformedPoints(s), post, ON_POST_TOLERANCE);
+    }
+
+    // ---- pages ----
 
     const PAGES_DIR = 'pages';
 
@@ -289,6 +482,17 @@ import { BLOBS } from './data.js';
                     bubbles: true,
                 }));
             });
+
+            // same for mouse buttons and the wheel. Positions inside the frame don't line up
+            // with the page's zones, so only the button / direction is passed along.
+            for (const type of ['mousedown', 'mouseup']) {
+                win.addEventListener(type, (e) => {
+                    window.dispatchEvent(new MouseEvent(type, { button: e.button, bubbles: true }));
+                }, true);
+            }
+            win.addEventListener('wheel', (e) => {
+                window.dispatchEvent(new WheelEvent('wheel', { deltaX: e.deltaX, deltaY: e.deltaY, bubbles: true }));
+            }, { passive: true });
         } catch (e) { /* cross-origin link; leave it alone */ }
     });
 
@@ -328,6 +532,17 @@ import { BLOBS } from './data.js';
     }
 
     loadPageSigns();
+
+    return Object.freeze({
+        addSign,
+        setSignOffset,
+        setSignRotation,
+        resetSign,
+        isOnPost,
+        setPostLength,
+        getPostLength,
+        isOverPostBottom,
+    });
 })();
 
 (function INTRO_SEQUENCER() {
@@ -494,16 +709,16 @@ const showCard = (function CARD_SYSTEM() {
 const achievements = createAchievements({ showCard });
 document.addEventListener('DOMContentLoaded', () => achievements.unlock('Newcomer'));
 
-(function SECRET_LOADER() {
+const secrets = (function SECRET_LOADER() {
     const enc = new TextEncoder();
     const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
     const toHex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 
     // the only things a decrypted payload can touch
-    const api = Object.freeze({ achievements });
+    const api = Object.freeze({ achievements, signpost: signpostApi });
 
     const MAX_LEN = Math.max(0, ...BLOBS.map(b => b.len));
-    const keys = [];
+    const history = []; // the most recent input tokens, oldest first
     const handlers = new Map();
 
     async function decrypt(blob, attempt) {
@@ -530,10 +745,125 @@ document.addEventListener('DOMContentLoaded', () => achievements.unlock('Newcome
         }
     }
 
-    window.addEventListener('keydown', (e) => {
-        keys.push(e.key.length === 1 ? e.key.toLowerCase() : e.key);
-        if (keys.length > MAX_LEN) keys.shift();
-        const snapshot = keys.slice();
+    // Every input is a string token, and a secret is a sequence of them (joined
+    // with ',' they're the passphrase). INPUT_TOKENS below turns events into tokens.
+    // replacePrefix: if the newest token starts with it, that token is swapped out
+    // instead of a new one being added (used so a long hover is one entry, not many).
+    function push(token, { replacePrefix = null } = {}) {
+        if (replacePrefix && history.length && history[history.length - 1].startsWith(replacePrefix)) history.pop();
+        history.push(token);
+        if (history.length > MAX_LEN) history.shift();
+        const snapshot = history.slice();
         BLOBS.forEach((blob, i) => check(blob, i, snapshot));
+    }
+
+    const last = () => history[history.length - 1];
+
+    return Object.freeze({ push, last });
+})();
+
+(function INPUT_TOKENS() {
+    // Token vocabulary - what the triggers in build.mjs are made of:
+    //   keyboard  'ArrowUp', 'b', ' ' ...         e.key (single characters lowercased)
+    //   mouse     'mouse:<button>:<down|up>'      button = left | middle | right | back | forward
+    //   wheel     'wheel:<up|down|left|right>'    one token per scroll gesture, not per tick
+    //   hover     'hover:<zone>:<N>s'             N whole seconds spent continuously on the zone
+    // Mouse and wheel tokens get '@<zone>' on the end when they happen on a named zone
+    // (e.g. 'mouse:left:down@post-bottom'); anywhere else they stay bare.
+
+    // named screen regions. Add one here, then use its name in a trigger. First match wins,
+    // so list more specific zones first.
+    const ZONES = {
+        'post-bottom': (x, y) => signpostApi.isOverPostBottom(x, y),
+    };
+
+    function zoneAt(x, y) {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+        for (const [name, test] of Object.entries(ZONES)) if (test(x, y)) return name;
+        return null;
+    }
+
+    function atZone(token, x, y) {
+        const zone = zoneAt(x, y);
+        return zone ? `${token}@${zone}` : token;
+    }
+
+    // ---- keyboard ----
+
+    window.addEventListener('keydown', (e) => {
+        secrets.push(e.key.length === 1 ? e.key.toLowerCase() : e.key);
     });
+
+    // ---- mouse buttons ----
+
+    const BUTTON_NAMES = ['left', 'middle', 'right', 'back', 'forward']; // MouseEvent.button 0-4
+
+    for (const [type, action] of [['mousedown', 'down'], ['mouseup', 'up']]) {
+        window.addEventListener(type, (e) => {
+            const button = BUTTON_NAMES[e.button];
+            if (button) secrets.push(atZone(`mouse:${button}:${action}`, e.clientX, e.clientY));
+        }, true);
+    }
+
+    // ---- wheel ----
+
+    const WHEEL_GESTURE_GAP = 200; // ms of stillness that ends one scroll gesture
+    let lastWheelTime = 0;
+
+    window.addEventListener('wheel', (e) => {
+        if (!e.deltaX && !e.deltaY) return;
+        const dir = Math.abs(e.deltaX) > Math.abs(e.deltaY)
+            ? (e.deltaX < 0 ? 'left' : 'right')
+            : (e.deltaY < 0 ? 'up' : 'down');
+        const token = atZone(`wheel:${dir}`, e.clientX, e.clientY);
+
+        const now = performance.now();
+        const continuing = secrets.last() === token && now - lastWheelTime < WHEEL_GESTURE_GAP;
+        lastWheelTime = now;
+        if (!continuing) secrets.push(token);
+    }, { passive: true });
+
+    // ---- hover ----
+
+    const HOVER_MAX_SECONDS = 10;
+    const HOVER_POLL_MS = 100;
+
+    let pointerX = NaN;
+    let pointerY = NaN;
+    let hover = null; // { zone, since, seconds, timer } while the pointer sits on a zone
+
+    function stopHover() {
+        if (!hover) return;
+        clearInterval(hover.timer);
+        hover = null;
+    }
+
+    function pollHover() {
+        // re-check every tick: the page can scroll out from under a still pointer
+        if (zoneAt(pointerX, pointerY) !== hover.zone) return stopHover();
+
+        const seconds = Math.min(HOVER_MAX_SECONDS, Math.floor((performance.now() - hover.since) / 1000));
+        while (hover.seconds < seconds) {
+            hover.seconds++;
+            secrets.push(`hover:${hover.zone}:${hover.seconds}s`, { replacePrefix: `hover:${hover.zone}:` });
+        }
+        // at the cap, stop counting but keep `hover` so moving inside the zone doesn't restart it
+        if (hover.seconds >= HOVER_MAX_SECONDS) clearInterval(hover.timer);
+    }
+
+    window.addEventListener('pointermove', (e) => {
+        pointerX = e.clientX;
+        pointerY = e.clientY;
+
+        const zone = zoneAt(pointerX, pointerY);
+        if (hover && hover.zone === zone) return; // still on it - keep counting
+        stopHover();
+        if (!zone) return;
+
+        hover = { zone, since: performance.now(), seconds: 0, timer: null };
+        hover.timer = setInterval(pollHover, HOVER_POLL_MS);
+    });
+
+    document.documentElement.addEventListener('mouseleave', stopHover);
+    window.addEventListener('blur', stopHover);
 })();
