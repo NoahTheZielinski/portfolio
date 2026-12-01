@@ -1,28 +1,57 @@
 import { createAchievements } from './achievements.js';
 import { BLOBS } from './data.js';
 
-(function HEADER_FOOTER_HANDLER() {
+const greetingEl = (function HEADER_FOOTER_HANDLER() {
     const SCROLL_TOLERANCE = 0.02;
 
     const header = document.querySelector('header');
     const footer = document.querySelector('footer');
-    const greeter = document.getElementById('greeter');
 
     const greeters = ['Traveler', 'Voyager', 'Globetrotter', 'Tourist', 'Wanderer', 'Explorer', 'Wayfarer'];
+    let name = greeters[Math.floor(Math.random() * greeters.length)];
 
-    // an <input> doesn't size to its content, so fit it to the placeholder/typed text.
-    // In a monospace font, 1ch is exactly one character wide.
-    function fitGreeter() {
-        const text = greeter.value || greeter.placeholder;
-        greeter.style.width = `calc(${Math.max(text.length, 1)}ch + 2px)`; // +2px so the caret doesn't clip
-    }
+    // the greeting is plain text inside the h1; it picks up the heading's styling by inheriting it
+    const greeting = document.createElement('span');
+    greeting.className = 'fade-target';
+    greeting.textContent = name;
+    document.querySelector('header h1').appendChild(greeting);
 
-    window.addEventListener('DOMContentLoaded', () => {
-        greeter.placeholder = greeters[Math.floor(Math.random() * greeters.length)];
-        fitGreeter();
+    // The field only exists while someone is editing the name: it's built on click and
+    // removed again when they leave it. 'all: unset' strips the browser's input styling, and
+    // what's left inherits the heading's font and colour.
+    greeting.addEventListener('click', () => {
+        if (greeting.firstElementChild) return;
+
+        const field = document.createElement('input');
+        field.type = 'text';
+        field.autocomplete = 'off';
+        field.spellcheck = false;
+        field.value = name;
+        field.style.cssText = 'all: unset; caret-color: var(--txt-accent)';
+
+        // an <input> doesn't size to its content. In a monospace font 1ch is one character wide.
+        const fit = () => { field.style.width = `calc(${Math.max(field.value.length, 1)}ch + 2px)`; }; // +2px so the caret doesn't clip
+        fit();
+        field.addEventListener('input', fit);
+
+        let done = false;
+        const finish = () => {
+            if (done) return;
+            done = true;
+            name = field.value.trim() || name;
+            greeting.textContent = name;
+        };
+        field.addEventListener('blur', finish);
+        field.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') field.blur();
+            if (e.key === 'Escape') { field.value = ''; field.blur(); }
+        });
+
+        greeting.textContent = '';
+        greeting.appendChild(field);
+        field.focus();
+        field.select(); // typing replaces the current name
     });
-
-    greeter.addEventListener('input', fitGreeter);
 
     window.addEventListener('scroll', () => {
         const scrollableHeight = document.documentElement.scrollHeight - window.innerHeight;
@@ -40,6 +69,8 @@ import { BLOBS } from './data.js';
             footer.classList.remove('footer-shown');
         }
     });
+
+    return greeting;
 })();
 
 const signpostApi = (function SIGNPOST_HANDLER() {
@@ -571,8 +602,7 @@ const signpostApi = (function SIGNPOST_HANDLER() {
     const STEP_DELAY = 500;
     const WORD_DELAY = 150;
 
-    const welcomeH1 = document.querySelector('header h1:not(#greeter)');
-    const greeterH1 = document.getElementById('greeter');
+    const welcomeH1 = document.querySelector('header h1');
     const introLanded = document.getElementById('intro-landed');
     const introChoose = document.getElementById('intro-choose');
     const signpost = document.getElementById('signpost');
@@ -621,7 +651,7 @@ const signpostApi = (function SIGNPOST_HANDLER() {
         reveal(welcomeH1);
         await wait(STEP_DELAY);
 
-        reveal(greeterH1);
+        reveal(greetingEl);
         await wait(STEP_DELAY);
 
         await revealWordByWord(landedSpans);

@@ -71,32 +71,12 @@ header {
   opacity: 1;
 }
 
-/* greeter input is styled to read as part of the h1 next to it */
-header h1,
-#greeter {
+header h1 {
   font-family: inherit;
   font-size: 2em;
   font-weight: 700;
   line-height: normal;
   margin: 0.67em 0;
-}
-
-#greeter {
-  margin-left: 1ch; /* one monospace space, replacing the collapsed trailing space in "Welcome, " */
-
-  padding: 0;
-  border: none;
-  outline: none;
-  background: none;
-  box-sizing: content-box;
-
-  color: inherit;
-  caret-color: var(--txt-accent);
-}
-
-#greeter::placeholder {
-  color: inherit;
-  opacity: 1; /* browsers dim placeholders by default */
 }
 
 header.header-hidden {
