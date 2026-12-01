@@ -48,7 +48,7 @@ import { BLOBS } from './data.js';
     window.addEventListener('scroll', () => {
         document.querySelector('#signpost rect').classList.add('grown');
         signpost.classList.add('grown');
-    }, {once: true});
+    }, { once: true });
 
     const svg = document.querySelector('#signpost svg');
     const poleRect = document.querySelector('#signpost rect');
