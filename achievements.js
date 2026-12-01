@@ -116,6 +116,10 @@ export function createAchievements({ showCard }) {
 
     const isRegistered = (name) => name in registry;
     const has = (name) => earned.has(name);
+    const rarities = () => Object.keys(LEVELS);
+    const levelColors = (rarity) => (LEVELS[rarity]
+        ? { bg: LEVELS[rarity].bg, txt: LEVELS[rarity].txt, brdr: LEVELS[rarity].brdr }
+        : null);
     const levelName = (rarity) => (LEVELS[rarity] ? LEVELS[rarity].name : rarity);
     const getEarnedRaw = () => [...earned.values()];
     const registeredNames = () => Object.keys(registry);
@@ -166,5 +170,5 @@ export function createAchievements({ showCard }) {
         });
     }
 
-    return Object.freeze({ intact, register, isRegistered, registeredNames, has, unlock, remove, clear, getEarnedRaw, getProgress, setProgress, levelName });
+    return Object.freeze({ intact, register, isRegistered, registeredNames, has, unlock, remove, clear, getEarnedRaw, getProgress, setProgress, levelName, levelColors, rarities });
 }

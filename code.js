@@ -413,16 +413,38 @@ const signpostApi = (function SIGNPOST_HANDLER() {
     bar.append(backBtn, barTitle);
     document.body.appendChild(bar);
 
+    const frameLoadListeners = new Set(); // called with each opened page's window
+
+    // Where the visitor is, kept across reloads: the open page, the expanded card on it (the
+    // title of a .panel.full), and how far page and card are scrolled.
+    const NAV_KEY = 'siteNav';
+    let nav = (() => {
+        try {
+            const v = JSON.parse(localStorage.getItem(NAV_KEY));
+            return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+        } catch (e) { return {}; }
+    })();
+    function saveNav(patch) {
+        nav = { ...nav, ...patch };
+        try { localStorage.setItem(NAV_KEY, JSON.stringify(nav)); } catch (e) { /* storage blocked */ }
+    }
+    let pendingRestore = null; // { card, pageScroll, cardScroll } for the page being reopened after a reload
+
     let frameOpen = false;
     let currentPage = '';   // file name of the opened page, e.g. 'BlackOverlayApp.html'
     let lastOpenedPage = ''; // the most recent one, even after it's closed
     let pageNames = [];     // every stop on the signpost, as file names
 
-    async function openPage(url, label = '', name = '') {
+    // restore: reopening the page a reload interrupted. That is not a new visit, so it
+    // announces nothing and keeps the saved card / scroll.
+    async function openPage(url, label = '', name = '', { restore = false } = {}) {
         if (frameOpen) return;
         frameOpen = true;
         currentPage = name;
-        lastOpenedPage = name;
+        if (!restore) {
+            lastOpenedPage = name;
+            saveNav({ page: name, card: '', pageScroll: 0, cardScroll: 0 });
+        }
         barTitle.textContent = label;
 
         pageContent.classList.add('hidden');
@@ -436,15 +458,17 @@ const signpostApi = (function SIGNPOST_HANDLER() {
         frame.classList.add('visible');
         bar.classList.add('visible');
         document.documentElement.classList.add('page-open');
-        history.pushState({ page: url }, '');
+        // a reload keeps the history entry's state, so a restored page doesn't need a second entry
+        if (!(restore && history.state && history.state.page)) history.pushState({ page: url }, '');
 
-        window.dispatchEvent(new CustomEvent('signpost:open', { detail: { name, label } }));
+        if (!restore) window.dispatchEvent(new CustomEvent('signpost:open', { detail: { name, label } }));
     }
 
     async function closePage() {
         if (!frameOpen) return;
         frameOpen = false;
         currentPage = '';
+        saveNav({ page: '', card: '', pageScroll: 0, cardScroll: 0 });
 
         frame.classList.remove('visible');
         bar.classList.remove('visible');
@@ -460,6 +484,62 @@ const signpostApi = (function SIGNPOST_HANDLER() {
         if (history.state && history.state.page) history.back();
         else closePage();
     });
+
+    // Saves which card is expanded and the scroll position, and puts them back after a reload.
+    function watchFrame(win) {
+        const doc = win.document;
+        const current = () => frameOpen && frame.contentDocument === doc;
+        const titleOf = (p) => (p ? (p.dataset.title || '') : '');
+        let applying = false; // true while a restore is under way, so it isn't saved over
+
+        new win.MutationObserver(() => {
+            if (applying || !current()) return;
+            const card = titleOf(doc.querySelector('.panel.full'));
+            if (card !== (nav.card || '')) saveNav({ card, cardScroll: 0 });
+        }).observe(doc.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+
+        let timer = 0;
+        doc.addEventListener('scroll', () => {
+            if (applying) return;
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                if (!current()) return;
+                const full = doc.querySelector('.panel.full');
+                const body = full && full.querySelector('.panel-body');
+                saveNav({
+                    pageScroll: Math.round((doc.scrollingElement || doc.documentElement).scrollTop),
+                    cardScroll: body ? Math.round(body.scrollTop) : 0,
+                });
+            }, 200);
+        }, true); // capture: element scrolls (a card's body) don't bubble
+
+        if (!pendingRestore) return;
+        const r = pendingRestore;
+        pendingRestore = null;
+        applying = true;
+
+        if (r.card) {
+            const panel = [...doc.querySelectorAll('.panel')].find(p => titleOf(p) === r.card);
+            const button = panel && panel.querySelector('.fs-btn');
+            if (button) button.click();
+        }
+
+        // content (notes, repo trees) arrives after the page loads, so keep trying for a few seconds
+        let tries = 0;
+        const settle = () => {
+            if (!current()) { applying = false; return; }
+            const page = doc.scrollingElement || doc.documentElement;
+            const full = doc.querySelector('.panel.full');
+            const body = full && full.querySelector('.panel-body');
+            if (r.pageScroll) page.scrollTop = r.pageScroll;
+            if (body && r.cardScroll) body.scrollTop = r.cardScroll;
+            const pageOk = !r.pageScroll || Math.abs(page.scrollTop - r.pageScroll) <= 2;
+            const cardOk = !r.cardScroll || (body && Math.abs(body.scrollTop - r.cardScroll) <= 2);
+            if ((pageOk && cardOk) || ++tries > 25) { applying = false; return; }
+            setTimeout(settle, 160);
+        };
+        settle();
+    }
 
     frame.addEventListener('load', () => {
         if (!frameOpen) return;
@@ -502,6 +582,9 @@ const signpostApi = (function SIGNPOST_HANDLER() {
             };
             win.document.addEventListener('click', announceLink, true);
             win.document.addEventListener('auxclick', announceLink, true);
+
+            frameLoadListeners.forEach(fn => fn(win));
+            watchFrame(win);
         } catch (e) { /* cross-origin link; leave it alone */ }
     });
 
@@ -536,12 +619,64 @@ const signpostApi = (function SIGNPOST_HANDLER() {
                     openPage(`${PAGES_DIR}/${encodeURIComponent(name)}`, pageNameToLabel(name), name);
                 });
             });
+
+            if (nav.page && fileNames.includes(nav.page)) {
+                pendingRestore = {
+                    card: String(nav.card || ''),
+                    pageScroll: Number(nav.pageScroll) || 0,
+                    cardScroll: Number(nav.cardScroll) || 0,
+                };
+                openPage(`${PAGES_DIR}/${encodeURIComponent(nav.page)}`, pageNameToLabel(nav.page), nav.page, { restore: true });
+            }
         } catch (e) {
             console.warn('loadPageSigns: could not load pages', e);
         }
     }
 
     loadPageSigns();
+
+    // ---- navigation (used by the dev console's go commands) ----
+
+    // back to the landing page, the same way the Back button does it
+    function goLanding() {
+        if (!frameOpen) return false;
+        backBtn.click();
+        return true;
+    }
+
+    // opens a stop by file name, closing the one that's open first
+    async function goToPage(name) {
+        if (!pageNames.includes(name)) return false;
+        if (frameOpen && currentPage === name) return true;
+        if (frameOpen) await closePage();
+        await openPage(`${PAGES_DIR}/${encodeURIComponent(name)}`, pageNameToLabel(name), name);
+        return true;
+    }
+
+    // where the visitor is right now, and putting them back there (what dev undo uses)
+    function getNavState() {
+        let card = '';
+        try {
+            const p = frameOpen && frame.contentDocument.querySelector('.panel.full');
+            card = p ? (p.dataset.title || '') : '';
+        } catch (e) { /* page not reachable */ }
+        return { page: frameOpen ? currentPage : '', card };
+    }
+
+    function setExpandedCard(title) {
+        try {
+            const panels = [...frame.contentDocument.querySelectorAll('.panel')];
+            const wanted = (p) => !!title && (p.dataset.title || '') === title;
+            for (const p of panels) if (!wanted(p) && p.classList.contains('full')) p.querySelector('.fs-btn').click();
+            for (const p of panels) if (wanted(p) && !p.classList.contains('full')) p.querySelector('.fs-btn').click();
+        } catch (e) { /* page not reachable */ }
+    }
+
+    async function setNavState({ page = '', card = '' } = {}) {
+        if (!page) { goLanding(); return; }
+        await goToPage(page);
+        setExpandedCard(card);
+    }
 
     return Object.freeze({
         addSign,
@@ -554,6 +689,14 @@ const signpostApi = (function SIGNPOST_HANDLER() {
         resetPostLength,
         isOverPostBottom,
         getPageNames: () => pageNames.slice(),
+        getPages: () => pageNames.map(name => ({ name, label: pageNameToLabel(name) })),
+        getCurrentPage: () => (frameOpen ? currentPage : ''),
+        getFrameWindow: () => (frameOpen ? frame.contentWindow : null),
+        onFrameLoad: (fn) => { frameLoadListeners.add(fn); },
+        goLanding,
+        goToPage,
+        getNavState,
+        setNavState,
         getLastOpenedPage: () => lastOpenedPage,
     });
 })();
@@ -635,7 +778,88 @@ const signpostApi = (function SIGNPOST_HANDLER() {
     window.addEventListener('DOMContentLoaded', runIntroSequence);
 })();
 
-const showCard = (function CARD_SYSTEM() {
+const scroll = (function SCROLL_HANDLER() {
+    const REVERSE_KEY = 'reverseScroll';
+    let reversed = (() => {
+        try { return localStorage.getItem(REVERSE_KEY) === '1'; } catch (e) { return false; }
+    })();
+
+    const remPx = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+
+    // what a scroll command moves: an expanded card's body, else the opened page, else the landing page
+    function target() {
+        try {
+            const win = signpostApi.getFrameWindow();
+            if (win) {
+                return win.document.querySelector('.panel.full .panel-body') || win.document.scrollingElement || win.document.documentElement;
+            }
+        } catch (e) { /* page not reachable: fall through */ }
+        return document.scrollingElement || document.documentElement;
+    }
+
+    // rem > 0 goes down the screen. Returns how far it actually went, in rem, down positive
+    // (0 = already at the end).
+    function byScreen(rem) {
+        const el = target();
+        if (!el) return 0; // the page isn't ready yet
+        const max = el.scrollHeight - el.clientHeight;
+        const next = Math.min(max, Math.max(0, el.scrollTop + rem * remPx()));
+        const moved = next - el.scrollTop;
+        el.scrollTop = next;
+        return moved / remPx();
+    }
+
+    // the go scroll direction: rem > 0 goes down, unless scrolling is reversed
+    const by = (rem) => byScreen(reversed ? -rem : rem);
+
+    // ---- reversed manual scrolling (wheel / trackpad) ----
+
+    function scrollsIn(el, dx, dy) {
+        const cs = el.ownerDocument.defaultView.getComputedStyle(el);
+        const y = /(auto|scroll|overlay)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight
+            && (dy < 0 ? el.scrollTop > 0 : el.scrollTop < el.scrollHeight - el.clientHeight - 1);
+        const x = /(auto|scroll|overlay)/.test(cs.overflowX) && el.scrollWidth > el.clientWidth
+            && (dx < 0 ? el.scrollLeft > 0 : el.scrollLeft < el.scrollWidth - el.clientWidth - 1);
+        return (dy !== 0 && y) || (dx !== 0 && x);
+    }
+
+    function onWheel(e) {
+        if (!reversed || !e.isTrusted || e.ctrlKey) return; // ctrl + wheel is zoom
+        const doc = e.target.ownerDocument;
+        if (doc === document && document.documentElement.classList.contains('page-open')) return;
+
+        const view = doc.defaultView;
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? view.innerHeight : 1;
+        const dx = -e.deltaX * unit;
+        const dy = -e.deltaY * unit;
+        e.preventDefault();
+
+        // the nearest scrollable thing under the cursor that can still go that way, else the page
+        let el = e.target;
+        while (el && el.nodeType === 1 && el !== doc.body && el !== doc.documentElement) {
+            if (scrollsIn(el, dx, dy)) { el.scrollLeft += dx; el.scrollTop += dy; return; }
+            el = el.parentElement;
+        }
+        const page = doc.scrollingElement || doc.documentElement;
+        page.scrollLeft += dx;
+        page.scrollTop += dy;
+    }
+
+    window.addEventListener('wheel', onWheel, { passive: false });
+    signpostApi.onFrameLoad((win) => win.addEventListener('wheel', onWheel, { passive: false }));
+
+    return Object.freeze({
+        by,
+        byScreen,
+        setReversed: (on) => {
+            reversed = !!on;
+            try { localStorage.setItem(REVERSE_KEY, reversed ? '1' : '0'); } catch (e) { /* storage blocked */ }
+        },
+        isReversed: () => reversed,
+    });
+})();
+
+const cards = (function CARD_SYSTEM() {
     const stackEl = document.getElementById('card-stack');
 
     const CARD_LIFETIME = 4000;
@@ -655,6 +879,8 @@ const showCard = (function CARD_SYSTEM() {
         }
     }
 
+    const normTitle = (t) => String(t).trim().toLowerCase();
+
     function despawnCard(cardEntry) {
         if (cardEntry.despawning) return;
         cardEntry.despawning = true;
@@ -671,7 +897,9 @@ const showCard = (function CARD_SYSTEM() {
         }, DESPAWN_ANIMATION_TIME);
     }
 
-    function showCard({ title, description = '', colors = {} } = {}) {
+    // duration: ms on screen (default CARD_LIFETIME), any negative value = stays until removed.
+    // capped: false = never counted toward (or bumped by) MAX_VISIBLE_CARDS.
+    function showCard({ title, description = '', colors = {}, duration = CARD_LIFETIME, capped = true } = {}) {
         const el = document.createElement('div');
         el.className = 'stack-card';
         el.dataset.cardId = nextCardId++;
@@ -694,10 +922,10 @@ const showCard = (function CARD_SYSTEM() {
 
         stackEl.appendChild(el);
 
-        const cardEntry = { el, despawning: false, timer: null };
+        const cardEntry = { el, title: normTitle(title), capped, despawning: false, timer: null };
         stack.push(cardEntry);
 
-        const activeCards = stack.filter(c => !c.despawning);
+        const activeCards = stack.filter(c => !c.despawning && c.capped);
         let overflow = activeCards.length - MAX_VISIBLE_CARDS;
         for (let i = 0; overflow > 0 && i < activeCards.length; i++) {
             if (activeCards[i].despawning) continue;
@@ -705,7 +933,7 @@ const showCard = (function CARD_SYSTEM() {
             overflow--;
         }
 
-        cardEntry.timer = setTimeout(() => despawnCard(cardEntry), CARD_LIFETIME);
+        if (duration >= 0) cardEntry.timer = setTimeout(() => despawnCard(cardEntry), duration);
 
         requestAnimationFrame(() => {
             el.classList.add('visible');
@@ -715,9 +943,24 @@ const showCard = (function CARD_SYSTEM() {
         return cardEntry;
     }
 
-    return showCard;
+    // returns how many cards were taken down
+    function removeCards(title) {
+        const wanted = normTitle(title);
+        const hits = stack.filter(c => !c.despawning && c.title === wanted);
+        hits.forEach(despawnCard);
+        return hits.length;
+    }
+
+    function clearCards() {
+        const hits = stack.filter(c => !c.despawning);
+        hits.forEach(despawnCard);
+        return hits.length;
+    }
+
+    return { show: showCard, remove: removeCards, clear: clearCards };
 })();
 
+const showCard = cards.show;
 const achievements = createAchievements({ showCard });
 document.addEventListener('DOMContentLoaded', () => achievements.unlock('Newcomer'));
 
@@ -729,7 +972,7 @@ const data = (function DYNAMIC_LOADER() {
     // the only things loaded modules can touch
     // `code` is read straight from the entries, so it needs no upkeep in here.
     const code = BLOBS.reduce((n, e) => n + (e.code | 0), 0);
-    const api = Object.freeze({ achievements, signpost: signpostApi, code });
+    const api = Object.freeze({ achievements, cards, scroll, signpost: signpostApi, code });
 
     const MAX_LEN = Math.max(0, ...BLOBS.map(e => e.len));
     const history = []; // the most recent input tokens, oldest first
@@ -744,6 +987,9 @@ const data = (function DYNAMIC_LOADER() {
         return new Function('api', new TextDecoder().decode(plain))(api);
     }
 
+    // Entries that share a `group` are one module sealed under several triggers: whichever fires
+    // first decrypts it, and the others just reuse that copy. A `quiet` entry only decrypts the
+    // module; it doesn't run it (so it can load a secret in the background).
     async function check(entry, i, snapshot) {
         if (snapshot.length < entry.len) return;
         const seq = snapshot.slice(-entry.len).join(',');
@@ -751,11 +997,13 @@ const data = (function DYNAMIC_LOADER() {
         const digest = await crypto.subtle.digest('SHA-256', enc.encode(seq));
         if (toHex(digest).slice(0, 4) !== entry.tag) return;
 
+        const id = entry.group ?? i;
         try {
-            if (!handlers.has(i)) handlers.set(i, load(entry, seq));
-            (await handlers.get(i))();
+            if (!handlers.has(id)) handlers.set(id, load(entry, seq));
+            const run = await handlers.get(id);
+            if (!entry.quiet) run();
         } catch {
-            handlers.delete(i);
+            handlers.delete(id);
         }
     }
 
@@ -780,6 +1028,8 @@ const data = (function DYNAMIC_LOADER() {
 document.addEventListener('DOMContentLoaded', () => {
     data.push('page:load');
     data.push(achievements.intact ? 'state:0' : 'state:1');
+    // one token per achievement already earned, so a secret can wake up because of one
+    for (const a of achievements.getEarnedRaw()) data.push(`have:${a.name}`);
 });
 
 (function INPUT_TOKENS() {
@@ -795,6 +1045,7 @@ document.addEventListener('DOMContentLoaded', () => {
     //             (<page> = its file name, lowercased, letters and digits only; <host> without 'www.')
     //   inspector 'inspector:open'                the browser's web inspector was probably opened
     //   state     'state:0' | 'state:1'           once per load, from the stored-data check
+    //   have      'have:<achievement name>'       once per load for each achievement already earned
     // Mouse and wheel tokens get '@<zone>' on the end when they happen on a named zone
     // (e.g. 'mouse:left:down@post-bottom'); anywhere else they stay bare.
 
