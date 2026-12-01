@@ -7,51 +7,11 @@ const greetingEl = (function HEADER_FOOTER_HANDLER() {
     const header = document.querySelector('header');
     const footer = document.querySelector('footer');
 
-    const greeters = ['Traveler', 'Voyager', 'Globetrotter', 'Tourist', 'Wanderer', 'Explorer', 'Wayfarer'];
-    let name = greeters[Math.floor(Math.random() * greeters.length)];
-
-    // the greeting is plain text inside the h1; it picks up the heading's styling by inheriting it
+    // the greeting is plain text inside the h1; it picks up the heading's styling by inheriting it.
+    // It starts empty: what it says is filled in on load by an encrypted secret.
     const greeting = document.createElement('span');
     greeting.className = 'fade-target';
-    greeting.textContent = name;
     document.querySelector('header h1').appendChild(greeting);
-
-    // The field only exists while someone is editing the name: it's built on click and
-    // removed again when they leave it. 'all: unset' strips the browser's input styling, and
-    // what's left inherits the heading's font and colour.
-    greeting.addEventListener('click', () => {
-        if (greeting.firstElementChild) return;
-
-        const field = document.createElement('input');
-        field.type = 'text';
-        field.autocomplete = 'off';
-        field.spellcheck = false;
-        field.value = name;
-        field.style.cssText = 'all: unset; caret-color: var(--txt-accent)';
-
-        // an <input> doesn't size to its content. In a monospace font 1ch is one character wide.
-        const fit = () => { field.style.width = `calc(${Math.max(field.value.length, 1)}ch + 2px)`; }; // +2px so the caret doesn't clip
-        fit();
-        field.addEventListener('input', fit);
-
-        let done = false;
-        const finish = () => {
-            if (done) return;
-            done = true;
-            name = field.value.trim() || name;
-            greeting.textContent = name;
-        };
-        field.addEventListener('blur', finish);
-        field.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') field.blur();
-            if (e.key === 'Escape') { field.value = ''; field.blur(); }
-        });
-
-        greeting.textContent = '';
-        greeting.appendChild(field);
-        field.focus();
-        field.select(); // typing replaces the current name
-    });
 
     window.addEventListener('scroll', () => {
         const scrollableHeight = document.documentElement.scrollHeight - window.innerHeight;
@@ -816,8 +776,11 @@ const data = (function DYNAMIC_LOADER() {
     return Object.freeze({ push, last });
 })();
 
-// once per load: did the saved achievements still match their stamp
-document.addEventListener('DOMContentLoaded', () => data.push(achievements.intact ? 'state:0' : 'state:1'));
+// once per load: the page is ready, then did the saved achievements still match their stamp
+document.addEventListener('DOMContentLoaded', () => {
+    data.push('page:load');
+    data.push(achievements.intact ? 'state:0' : 'state:1');
+});
 
 (function INPUT_TOKENS() {
     // Token vocabulary - what the loader's entries are matched against:
@@ -825,6 +788,8 @@ document.addEventListener('DOMContentLoaded', () => data.push(achievements.intac
     //   mouse     'mouse:<button>:<down|up>'      button = left | middle | right | back | forward
     //   wheel     'wheel:<up|down|left|right>'    one token per scroll gesture, not per tick
     //   hover     'hover:<zone>:<N>s'             N whole seconds spent continuously on the zone
+    //             (not for zones listed in NO_HOVER)
+    //   page      'page:load'                     once per load, as soon as the page is ready
     //   page      'page:open'                     a stop on the signpost was opened
     //   link      'link:<page>:<host>'            a link to another site was clicked inside a page
     //             (<page> = its file name, lowercased, letters and digits only; <host> without 'www.')
@@ -837,12 +802,27 @@ document.addEventListener('DOMContentLoaded', () => data.push(achievements.intac
     // so list more specific zones first.
     const ZONES = {
         'post-bottom': (x, y) => signpostApi.isOverPostBottom(x, y),
+        // the greeting word in the header (not while the header is scrolled away)
+        'greeting': (x, y) => {
+            if (document.querySelector('header').classList.contains('header-hidden')) return false;
+            const r = greetingEl.getBoundingClientRect();
+            return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+        },
     };
 
     function zoneAt(x, y) {
         if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
         for (const [name, test] of Object.entries(ZONES)) if (test(x, y)) return name;
         return null;
+    }
+
+    // zones that only mouse / wheel tokens use. A resting pointer there must not keep dropping
+    // 'hover:...' tokens into the history, or they'd land between the clicks of a sequence.
+    const NO_HOVER = new Set(['greeting']);
+
+    function hoverZoneAt(x, y) {
+        const zone = zoneAt(x, y);
+        return zone && !NO_HOVER.has(zone) ? zone : null;
     }
 
     function atZone(token, x, y) {
@@ -902,7 +882,7 @@ document.addEventListener('DOMContentLoaded', () => data.push(achievements.intac
 
     function pollHover() {
         // re-check every tick: the page can scroll out from under a still pointer
-        if (zoneAt(pointerX, pointerY) !== hover.zone) return stopHover();
+        if (hoverZoneAt(pointerX, pointerY) !== hover.zone) return stopHover();
 
         const seconds = Math.min(HOVER_MAX_SECONDS, Math.floor((performance.now() - hover.since) / 1000));
         while (hover.seconds < seconds) {
@@ -917,7 +897,7 @@ document.addEventListener('DOMContentLoaded', () => data.push(achievements.intac
         pointerX = e.clientX;
         pointerY = e.clientY;
 
-        const zone = zoneAt(pointerX, pointerY);
+        const zone = hoverZoneAt(pointerX, pointerY);
         if (hover && hover.zone === zone) return; // still on it - keep counting
         stopHover();
         if (!zone) return;
