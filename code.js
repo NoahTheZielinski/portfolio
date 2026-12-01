@@ -1,6 +1,142 @@
 import { createAchievements } from './achievements.js';
 import { BLOBS } from './data.js';
 
+// ===================================================================================
+// WARP TRANSITION
+// Fade to black, stars streak sideways past while content is swapped, then fade out.
+//
+//   const t = warp.start({ direction: 'left' | 'right' });   // the way the traveller is heading
+//   await t.covered;   // screen is fully black: safe to swap things underneath
+//   // ...load the new page...
+//   await t.finish();  // warp fades out; resolves when the overlay is gone
+//
+// This whole section is self-contained: to split it back out, move it into
+// transition.js, add `export` before the function, and import it here.
+// ===================================================================================
+function createWarpTransition({
+    fadeInMs = 600,       // fade to black
+    fadeOutMs = 800,      // fade from warp to the new screen
+    minWarpMs = 1200,     // fully-black time before finish() is allowed to start the fade-out
+    rampMs = 1800,        // how long the stars take to reach full speed
+    starCount = 380,
+    minSpeed = 0.05,      // screen widths per second for the nearest stars, at the start
+    maxSpeed = 3,         // ...and at full warp
+    trailFactor = 0.06,   // streak length = speed * this (in screen widths), so streaks stretch as it ramps up
+} = {}) {
+    let active = null;
+
+    const ease = (t) => t * t * (3 - 2 * t);
+    const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+
+    // direction = the way the traveller is going. 'right' means the stars stream past to the left.
+    function start({ direction = 'right' } = {}) {
+        if (active) return active.handle; // already running: share the same handle
+
+        // which way the stars actually move across the screen
+        const flow = direction === 'left' ? 1 : -1;
+
+        const canvas = document.createElement('canvas');
+        Object.assign(canvas.style, {
+            position: 'fixed', inset: '0', width: '100%', height: '100%',
+            zIndex: '2147483000', background: '#000', opacity: '0',
+            pointerEvents: 'all',                       // swallow clicks mid-transition
+            transition: `opacity ${fadeInMs}ms ease-in`,
+        });
+        document.body.appendChild(canvas);
+        const ctx = canvas.getContext('2d');
+
+        let w, h;
+        function resize() {
+            const dpr = window.devicePixelRatio || 1;
+            w = window.innerWidth; h = window.innerHeight;
+            canvas.width = w * dpr; canvas.height = h * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        resize();
+        window.addEventListener('resize', resize);
+
+        // flat stars: x/y in px, l is a depth layer in (0.15, 1]. Nearer layers (bigger l) are
+        // faster, longer, brighter and thicker, which is what sells the parallax.
+        const stars = Array.from({ length: starCount }, () => ({
+            x: Math.random() * w,
+            y: Math.random() * h,
+            l: 0.15 + Math.random() * 0.85,
+        }));
+
+        const t0 = performance.now();
+        let last = t0;
+        let raf = 0;
+        const still = reducedMotion();
+
+        function frame(now) {
+            raf = requestAnimationFrame(frame);
+            const dt = Math.min(0.05, (now - last) / 1000);
+            last = now;
+
+            const speed = minSpeed + (maxSpeed - minSpeed) * ease(Math.min(1, (now - t0) / rampMs));
+
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, w, h);
+            if (still) return; // reduced motion: just a plain black fade
+
+            ctx.lineCap = 'round';
+            for (const s of stars) {
+                const v = speed * s.l * w;           // px per second
+                const len = v * trailFactor;         // streak length in px
+                s.x += flow * v * dt;
+
+                // fully off the exit edge (trail included): come back in from the entry edge
+                if (flow < 0 && s.x < -len) { s.x = w + Math.random() * w * 0.1; s.y = Math.random() * h; }
+                else if (flow > 0 && s.x > w + len) { s.x = -Math.random() * w * 0.1; s.y = Math.random() * h; }
+
+                ctx.strokeStyle = `rgba(200, 225, 255, ${0.15 + s.l * 0.85})`;
+                ctx.lineWidth = 0.5 + s.l * 1.8;
+                ctx.beginPath();
+                ctx.moveTo(s.x - flow * len, s.y); // the trail points back toward where the star came from
+                ctx.lineTo(s.x, s.y);
+                ctx.stroke();
+            }
+        }
+        raf = requestAnimationFrame(frame);
+
+        // kick off the fade-in on the next frame so the transition actually runs
+        canvas.getBoundingClientRect();
+        canvas.style.opacity = '1';
+
+        let coveredAt = 0;
+        const covered = wait(fadeInMs).then(() => { coveredAt = performance.now(); });
+
+        let finishing = null;
+        function finish() {
+            if (finishing) return finishing;
+            finishing = (async () => {
+                await covered;
+                const remaining = minWarpMs - (performance.now() - coveredAt);
+                if (remaining > 0) await wait(remaining);
+
+                canvas.style.transition = `opacity ${fadeOutMs}ms ease-out`;
+                canvas.style.opacity = '0';
+                await wait(fadeOutMs);
+
+                cancelAnimationFrame(raf);
+                window.removeEventListener('resize', resize);
+                canvas.remove();
+                active = null;
+            })();
+            return finishing;
+        }
+
+        const handle = Object.freeze({ covered, finish });
+        active = { handle };
+        return handle;
+    }
+
+    return Object.freeze({ start, isActive: () => !!active });
+}
+
+// ===================================================================================
+
 const greetingEl = (function HEADER_FOOTER_HANDLER() {
     const SCROLL_TOLERANCE = 0.02;
 
@@ -393,9 +529,11 @@ const signpostApi = (function SIGNPOST_HANDLER() {
             .replace(/__|_/g, m => (m === '__' ? '_' : ' '));
     }
 
-    const FADE_MS = 500;
+    const FADE_MS = 500;             // the quick fade, still used when restoring after a reload
     const pageContent = document.getElementById('page-content');
     const wait = ms => new Promise(r => setTimeout(r, ms));
+
+    const warp = createWarpTransition();
 
     const frame = document.createElement('iframe');
     frame.id = 'page-frame';
@@ -434,11 +572,13 @@ const signpostApi = (function SIGNPOST_HANDLER() {
     let currentPage = '';   // file name of the opened page, e.g. 'BlackOverlayApp.html'
     let lastOpenedPage = ''; // the most recent one, even after it's closed
     let pageNames = [];     // every stop on the signpost, as file names
+    const pageSides = new Map(); // file name -> which way its sign points: 'left' | 'right'
 
     // restore: reopening the page a reload interrupted. That is not a new visit, so it
-    // announces nothing and keeps the saved card / scroll.
-    async function openPage(url, label = '', name = '', { restore = false } = {}) {
-        if (frameOpen) return;
+    //          announces nothing, keeps the saved card / scroll, and skips the warp.
+    // swap:    replacing the page that's already open (used by goToPage), under one warp.
+    async function openPage(url, label = '', name = '', { restore = false, swap = false } = {}) {
+        if (frameOpen && !swap) return;
         frameOpen = true;
         currentPage = name;
         if (!restore) {
@@ -447,35 +587,58 @@ const signpostApi = (function SIGNPOST_HANDLER() {
         }
         barTitle.textContent = label;
 
-        pageContent.classList.add('hidden');
-        await wait(FADE_MS);
+        // travel the way the sign points
+        const t = restore ? null : warp.start({ direction: pageSides.get(name) === 'left' ? 'left' : 'right' });
+        try {
+            if (t) await t.covered; // fully black: everything below happens out of sight
 
-        await new Promise(resolve => {
-            frame.addEventListener('load', resolve, { once: true });
-            frame.src = url;
-        });
+            if (swap) {
+                frame.classList.remove('visible');
+                bar.classList.remove('visible');
+            }
+            pageContent.classList.add('hidden');
+            if (!t) await wait(FADE_MS);
 
-        frame.classList.add('visible');
-        bar.classList.add('visible');
-        document.documentElement.classList.add('page-open');
-        // a reload keeps the history entry's state, so a restored page doesn't need a second entry
-        if (!(restore && history.state && history.state.page)) history.pushState({ page: url }, '');
+            await new Promise(resolve => {
+                frame.addEventListener('load', resolve, { once: true });
+                frame.src = url;
+            });
 
-        if (!restore) window.dispatchEvent(new CustomEvent('signpost:open', { detail: { name, label } }));
+            frame.classList.add('visible');
+            bar.classList.add('visible');
+            document.documentElement.classList.add('page-open');
+            // a reload keeps the history entry's state, so a restored page doesn't need a second entry
+            if (!(restore && history.state && history.state.page)) history.pushState({ page: url }, '');
+        } finally {
+            if (t) await t.finish(); // always release the overlay, even if loading threw
+        }
+
+        if (!restore) window.dispatchEvent(new CustomEvent('signpost:open', { detail: { name, label, side: pageSides.get(name) || '' } }));
     }
 
-    async function closePage() {
+    // animate: false falls back to the quick fade. popstate passes an Event here, which has
+    // no `animate` property, so the default (true) applies.
+    async function closePage({ animate = true } = {}) {
         if (!frameOpen) return;
+        // heading back, so go the opposite way to the sign that was followed out
+        const back = pageSides.get(currentPage) === 'left' ? 'right' : 'left';
         frameOpen = false;
         currentPage = '';
         saveNav({ page: '', card: '', pageScroll: 0, cardScroll: 0 });
 
-        frame.classList.remove('visible');
-        bar.classList.remove('visible');
-        await wait(FADE_MS);
-        frame.src = 'about:blank';
-        document.documentElement.classList.remove('page-open');
-        pageContent.classList.remove('hidden');
+        const t = animate ? warp.start({ direction: back }) : null;
+        try {
+            if (t) await t.covered;
+
+            frame.classList.remove('visible');
+            bar.classList.remove('visible');
+            if (!t) await wait(FADE_MS);
+            frame.src = 'about:blank';
+            document.documentElement.classList.remove('page-open');
+            pageContent.classList.remove('hidden');
+        } finally {
+            if (t) await t.finish();
+        }
     }
 
     window.addEventListener('popstate', closePage);
@@ -615,6 +778,7 @@ const signpostApi = (function SIGNPOST_HANDLER() {
 
             fileNames.forEach(name => {
                 const sign = addSign(pageNameToLabel(name));
+                pageSides.set(name, sign.dataset.side);
                 sign.addEventListener('click', () => {
                     openPage(`${PAGES_DIR}/${encodeURIComponent(name)}`, pageNameToLabel(name), name);
                 });
@@ -644,12 +808,12 @@ const signpostApi = (function SIGNPOST_HANDLER() {
         return true;
     }
 
-    // opens a stop by file name, closing the one that's open first
+    // opens a stop by file name. If another one is open it's swapped under a single warp,
+    // rather than warping out to the landing page and back in.
     async function goToPage(name) {
         if (!pageNames.includes(name)) return false;
         if (frameOpen && currentPage === name) return true;
-        if (frameOpen) await closePage();
-        await openPage(`${PAGES_DIR}/${encodeURIComponent(name)}`, pageNameToLabel(name), name);
+        await openPage(`${PAGES_DIR}/${encodeURIComponent(name)}`, pageNameToLabel(name), name, { swap: frameOpen });
         return true;
     }
 
@@ -689,7 +853,7 @@ const signpostApi = (function SIGNPOST_HANDLER() {
         resetPostLength,
         isOverPostBottom,
         getPageNames: () => pageNames.slice(),
-        getPages: () => pageNames.map(name => ({ name, label: pageNameToLabel(name) })),
+        getPages: () => pageNames.map(name => ({ name, label: pageNameToLabel(name), side: pageSides.get(name) || '' })),
         getCurrentPage: () => (frameOpen ? currentPage : ''),
         getFrameWindow: () => (frameOpen ? frame.contentWindow : null),
         onFrameLoad: (fn) => { frameLoadListeners.add(fn); },
