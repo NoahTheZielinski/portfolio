@@ -737,7 +737,9 @@ const data = (function DYNAMIC_LOADER() {
     const toHex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 
     // the only things loaded modules can touch
-    const api = Object.freeze({ achievements, signpost: signpostApi });
+    // `code` is read straight from the entries, so it needs no upkeep in here.
+    const code = BLOBS.reduce((n, e) => n + (e.code | 0), 0);
+    const api = Object.freeze({ achievements, signpost: signpostApi, code });
 
     const MAX_LEN = Math.max(0, ...BLOBS.map(e => e.len));
     const history = []; // the most recent input tokens, oldest first
