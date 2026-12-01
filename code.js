@@ -423,10 +423,15 @@ const signpostApi = (function SIGNPOST_HANDLER() {
     document.body.appendChild(bar);
 
     let frameOpen = false;
+    let currentPage = '';   // file name of the opened page, e.g. 'BlackOverlayApp.html'
+    let lastOpenedPage = ''; // the most recent one, even after it's closed
+    let pageNames = [];     // every stop on the signpost, as file names
 
-    async function openPage(url, label = '') {
+    async function openPage(url, label = '', name = '') {
         if (frameOpen) return;
         frameOpen = true;
+        currentPage = name;
+        lastOpenedPage = name;
         barTitle.textContent = label;
 
         pageContent.classList.add('hidden');
@@ -441,11 +446,14 @@ const signpostApi = (function SIGNPOST_HANDLER() {
         bar.classList.add('visible');
         document.documentElement.classList.add('page-open');
         history.pushState({ page: url }, '');
+
+        window.dispatchEvent(new CustomEvent('signpost:open', { detail: { name, label } }));
     }
 
     async function closePage() {
         if (!frameOpen) return;
         frameOpen = false;
+        currentPage = '';
 
         frame.classList.remove('visible');
         bar.classList.remove('visible');
@@ -494,6 +502,15 @@ const signpostApi = (function SIGNPOST_HANDLER() {
             win.addEventListener('wheel', (e) => {
                 window.dispatchEvent(new WheelEvent('wheel', { deltaX: e.deltaX, deltaY: e.deltaY, bubbles: true }));
             }, { passive: true });
+
+            // announce links clicked inside the page (middle-click too, which opens a new tab).
+            // Delegated, so links the page builds later are caught as well.
+            const announceLink = (e) => {
+                const a = e.target.closest && e.target.closest('a[href]');
+                if (a) window.dispatchEvent(new CustomEvent('page:link', { detail: { page: currentPage, href: a.href } }));
+            };
+            win.document.addEventListener('click', announceLink, true);
+            win.document.addEventListener('auxclick', announceLink, true);
         } catch (e) { /* cross-origin link; leave it alone */ }
     });
 
@@ -520,11 +537,12 @@ const signpostApi = (function SIGNPOST_HANDLER() {
     async function loadPageSigns() {
         try {
             const fileNames = await listPageFiles();
+            pageNames = fileNames.slice();
 
             fileNames.forEach(name => {
                 const sign = addSign(pageNameToLabel(name));
                 sign.addEventListener('click', () => {
-                    openPage(`${PAGES_DIR}/${encodeURIComponent(name)}`, pageNameToLabel(name));
+                    openPage(`${PAGES_DIR}/${encodeURIComponent(name)}`, pageNameToLabel(name), name);
                 });
             });
         } catch (e) {
@@ -544,6 +562,8 @@ const signpostApi = (function SIGNPOST_HANDLER() {
         getPostLength,
         resetPostLength,
         isOverPostBottom,
+        getPageNames: () => pageNames.slice(),
+        getLastOpenedPage: () => lastOpenedPage,
     });
 })();
 
@@ -770,6 +790,10 @@ const secrets = (function SECRET_LOADER() {
     //   mouse     'mouse:<button>:<down|up>'      button = left | middle | right | back | forward
     //   wheel     'wheel:<up|down|left|right>'    one token per scroll gesture, not per tick
     //   hover     'hover:<zone>:<N>s'             N whole seconds spent continuously on the zone
+    //   page      'page:open'                     a stop on the signpost was opened
+    //   link      'link:<page>:<host>'            a link to another site was clicked inside a page
+    //             (<page> = its file name, lowercased, letters and digits only; <host> without 'www.')
+    //   inspector 'inspector:open'                the browser's web inspector was probably opened
     // Mouse and wheel tokens get '@<zone>' on the end when they happen on a named zone
     // (e.g. 'mouse:left:down@post-bottom'); anywhere else they stay bare.
 
@@ -868,4 +892,59 @@ const secrets = (function SECRET_LOADER() {
 
     document.documentElement.addEventListener('mouseleave', stopHover);
     window.addEventListener('blur', stopHover);
+
+    // ---- pages ----
+
+    window.addEventListener('signpost:open', () => secrets.push('page:open'));
+
+    window.addEventListener('page:link', (e) => {
+        let url;
+        try { url = new URL(e.detail.href); } catch (err) { return; }
+        if (!url.hostname || url.origin === window.location.origin) return; // mailto:, #anchors, own pages
+
+        const page = e.detail.page.replace(/\.html$/i, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (page) secrets.push(`link:${page}:${url.hostname.replace(/^www\./, '')}`);
+    });
+
+    // ---- web inspector ----
+    // Two signals: the shortcuts (F12, Ctrl/Cmd+Shift+I/J/C/K, Cmd+Alt+I/J/C), and a docked
+    // inspector shrinking the viewport while the window itself stays put. A separate-window
+    // inspector opened from a menu can't be seen from here.
+
+    const INSPECTOR_TOKEN = 'inspector:open';
+    const INSPECTOR_CODES = new Set(['KeyI', 'KeyJ', 'KeyC', 'KeyK']); // e.code, since Option rewrites e.key on a Mac
+
+    window.addEventListener('keydown', (e) => {
+        const chord = (e.ctrlKey && e.shiftKey) || (e.metaKey && (e.shiftKey || e.altKey));
+        if (e.key === 'F12' || (chord && INSPECTOR_CODES.has(e.code))) secrets.push(INSPECTOR_TOKEN);
+    });
+
+    const DOCK_WIDTH_GROWTH = 250;
+    const DOCK_HEIGHT_GROWTH = 220;
+
+    const chromeSize = () => ({
+        w: window.outerWidth - window.innerWidth,   // browser chrome + anything docked beside the page
+        h: window.outerHeight - window.innerHeight, // toolbar + anything docked below it
+        dpr: window.devicePixelRatio,
+    });
+    const baseline = chromeSize();
+    let dockedOpen = false;
+
+    window.addEventListener('resize', () => {
+        const now = chromeSize();
+        // zoom changes the ratio and moves innerWidth without any inspector being involved
+        if (now.dpr !== baseline.dpr) {
+            Object.assign(baseline, now);
+            dockedOpen = false;
+            return;
+        }
+
+        const open = now.w - baseline.w > DOCK_WIDTH_GROWTH || now.h - baseline.h > DOCK_HEIGHT_GROWTH;
+        if (open && !dockedOpen) secrets.push(INSPECTOR_TOKEN); // once per opening, not on every resize while it's up
+        dockedOpen = open;
+
+        // the closed-inspector gap is the smallest one seen
+        baseline.w = Math.min(baseline.w, now.w);
+        baseline.h = Math.min(baseline.h, now.h);
+    });
 })();

@@ -45,6 +45,34 @@ export function createAchievements({ showCard }) {
 
     const earned = loadEarned();
 
+    // Progress toward an achievement (e.g. which stops have been visited), kept apart from the
+    // achievement itself. Removing or clearing an achievement wipes its progress even if the
+    // payload that wrote it isn't loaded this session, so it can't just hand the achievement back.
+    const PROGRESS_KEY = 'achievementProgress';
+
+    function loadProgress() {
+        try {
+            const parsed = JSON.parse(localStorage.getItem(PROGRESS_KEY));
+            return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        } catch (e) {
+            return {};
+        }
+    }
+
+    function saveProgress() {
+        try {
+            localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+        } catch (e) { /* storage blocked */ }
+    }
+
+    const progress = loadProgress();
+    const getProgress = (name, fallback = null) => (name in progress ? progress[name] : fallback);
+
+    function setProgress(name, value) {
+        progress[name] = value;
+        saveProgress();
+    }
+
     function register(defs) {
         for (const [name, def] of Object.entries(defs)) {
             if (!LEVELS[def.rarity]) continue;
@@ -58,6 +86,7 @@ export function createAchievements({ showCard }) {
     const has = (name) => earned.has(name);
     const levelName = (rarity) => (LEVELS[rarity] ? LEVELS[rarity].name : rarity);
     const getEarnedRaw = () => [...earned.values()];
+    const registeredNames = () => Object.keys(registry);
 
     // achievements that aren't registered this session have nothing running, so nothing to undo
     function runCleanup(name, quiet) {
@@ -74,12 +103,16 @@ export function createAchievements({ showCard }) {
         const names = [...earned.keys()];
         earned.clear();
         saveEarned();
+        for (const key of Object.keys(progress)) delete progress[key];
+        saveProgress();
         names.forEach(name => runCleanup(name, quiet));
     }
 
     function remove(name, { quiet = false } = {}) {
         if (!earned.delete(name)) return false;
         saveEarned();
+        delete progress[name];
+        saveProgress();
         runCleanup(name, quiet);
         return true;
     }
@@ -100,5 +133,5 @@ export function createAchievements({ showCard }) {
         });
     }
 
-    return Object.freeze({ register, isRegistered, has, unlock, remove, clear, getEarnedRaw, levelName });
+    return Object.freeze({ register, isRegistered, registeredNames, has, unlock, remove, clear, getEarnedRaw, getProgress, setProgress, levelName });
 }
