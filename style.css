@@ -54,6 +54,7 @@ footer {
 
 header {
   display: flex;
+  align-items: baseline;
 
   border-bottom: 0.3rem solid var(--brdr-normal);
 
@@ -70,8 +71,32 @@ header {
   opacity: 1;
 }
 
-header #greeter {
-  margin-left: 1rem;
+/* greeter input is styled to read as part of the h1 next to it */
+header h1,
+#greeter {
+  font-family: inherit;
+  font-size: 2em;
+  font-weight: 700;
+  line-height: normal;
+  margin: 0.67em 0;
+}
+
+#greeter {
+  margin-left: 1ch; /* one monospace space, replacing the collapsed trailing space in "Welcome, " */
+
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
+  box-sizing: content-box;
+
+  color: inherit;
+  caret-color: var(--txt-accent);
+}
+
+#greeter::placeholder {
+  color: inherit;
+  opacity: 1; /* browsers dim placeholders by default */
 }
 
 header.header-hidden {
@@ -221,85 +246,6 @@ main {
   opacity: 0;
 }
 
-/* Dev console - hidden terminal overlay, opened via the reverse-Konami code.
-   Pinned bottom-left; column-reverse keeps the input row visually anchored
-   at the bottom while printed output grows upward above it. */
-#dev-console {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-
-  width: 28rem;
-  max-width: 100vw;
-  max-height: 60vh;
-  box-sizing: border-box;
-
-  background-color: var(--bg-shadow);
-  color: var(--txt-light);
-  border-top: 0.15rem solid var(--brdr-normal);
-  border-right: 0.15rem solid var(--brdr-normal);
-
-  display: flex;
-  flex-direction: column-reverse;
-
-  padding: 0.75rem 1rem;
-
-  font-family: inherit;
-  font-size: 0.9rem;
-
-  z-index: 3000; /* above #card-stack (1000) and header/footer */
-
-  transform: translateY(100%);
-  transition: transform 0.3s ease;
-}
-
-#dev-console.visible {
-  transform: translateY(0);
-}
-
-#dev-console-output {
-  overflow-y: auto;
-
-  display: flex;
-  flex-direction: column-reverse; /* newest line (first child) renders at the bottom of the output block */
-
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.dev-console-line {
-  margin-top: 0.15rem;
-}
-
-#dev-console-input-row {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0; /* never let the output block squeeze the input row */
-
-  padding-bottom: 0.5rem;
-  margin-bottom: 0.5rem;
-  border-bottom: 0.1rem solid var(--brdr-shadow);
-}
-
-#dev-console-prompt {
-  color: var(--txt-accent);
-  margin-right: 0.5rem;
-}
-
-#dev-console-input {
-  flex: 1;
-
-  background: none;
-  border: none;
-  outline: none;
-
-  color: var(--txt-accent);
-  font-size: inherit;
-  font-weight: 400;
-
-  font-family: monospace;
-}
-
 /* index stops scrolling (and loses its scrollbar) while a page is open */
 html.page-open {
   overflow: hidden;
@@ -317,7 +263,7 @@ html.page-open {
   pointer-events: none;
   transition: opacity 0.5s ease;
 
-  z-index: 500; /* above the page, below #card-stack (1000) and #dev-console (3000) */
+  z-index: 500; /* above the page, below #card-stack (1000) and the dev console (3000) */
 }
 
 #page-frame.visible {
@@ -348,7 +294,7 @@ html.page-open {
   pointer-events: none;
   transition: opacity 0.5s ease;
 
-  z-index: 600; /* above #page-frame (500), below #card-stack (1000) and #dev-console (3000) */
+  z-index: 600; /* above #page-frame (500), below #card-stack (1000) and the dev console (3000) */
 }
 
 #page-bar.visible {

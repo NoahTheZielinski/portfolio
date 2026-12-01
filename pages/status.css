@@ -46,9 +46,9 @@ body.no-scroll { overflow: hidden; }
 #ai[data-ai="no"] .ai-pips, #ai[data-ai="no"] .ai-desc { display: none; }
 
 /* ---- panels ---- */
-#panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr)); gap: 1.25rem; }
-.panel { display: flex; flex-direction: column; min-height: 22rem; max-height: 36rem; background: var(--bg-shadow); border: .15rem solid var(--brdr-shadow); border-radius: .4rem; overflow: hidden; }
-.panel[data-wide] { grid-column: 1 / -1; }
+#panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr)); gap: 1.25rem; align-items: start; }
+.panel { display: flex; flex-direction: column; aspect-ratio: 4 / 3; min-height: 0; background: var(--bg-shadow); border: .15rem solid var(--brdr-shadow); border-radius: .4rem; overflow: hidden; }
+.panel[data-wide] { grid-column: 1 / -1; aspect-ratio: 16 / 6; }
 .panel-head { display: flex; align-items: center; gap: .75rem; padding: .5rem .9rem; background: var(--bg-light); border-bottom: .15rem solid var(--brdr-normal); color: var(--txt-light); }
 .panel-title { flex: 1; margin: 0; font-size: 1rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-head a, .panel-head button { font: inherit; font-size: .8rem; color: var(--txt-light); background: none; border: .1rem solid var(--brdr-normal); border-radius: .3rem; padding: .1rem .6rem; cursor: pointer; text-decoration: none; }
@@ -57,7 +57,7 @@ body.no-scroll { overflow: hidden; }
 .panel-body { position: relative; flex: 1; min-height: 0; overflow: auto; }
 .panel-body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
 
-.panel.full { position: fixed; inset: 0; z-index: 2000; max-height: none; border-radius: 0; border-width: 0; }
+.panel.full { position: fixed; inset: 0; z-index: 2000; max-height: none; aspect-ratio: auto; border-radius: 0; border-width: 0; }
 .panel.full .panel-head { border-bottom-width: .3rem; }
 
 .status-msg { padding: 1.25rem; color: var(--txt-shadow); }
@@ -98,5 +98,5 @@ body.no-scroll { overflow: hidden; }
 .gh-readme { border-top: .15rem solid var(--brdr-normal); }
 .gh-readme > h3 { margin: 0; padding: .6rem 1.25rem; background: var(--bg-light); color: var(--txt-light); font-size: .9rem; }
 
-@media (max-width: 40rem) { #project h1 { font-size: 1.5rem; } .panel { min-height: 18rem; } }
+@media (max-width: 40rem) { #project h1 { font-size: 1.5rem; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
