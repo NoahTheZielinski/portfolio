@@ -1,5 +1,5 @@
 import { createAchievements } from './achievements.js';
-import { BLOBS } from './blobs.js';
+import { BLOBS } from './data.js';
 
 (function HEADER_FOOTER_HANDLER() {
     const SCROLL_TOLERANCE = 0.02;

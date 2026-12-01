@@ -1,2 +1,2 @@
-secret/
-build-secrets.mjs
+tools/
+build.mjs
