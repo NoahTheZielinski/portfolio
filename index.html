@@ -1,12 +1,26 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <script src="systems.js" defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Noah Zielinski</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #0a1030; color: #e8ecff; font: 15px system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  h1 { position: fixed; top: 16px; left: 0; right: 0; margin: 0; text-align: center; font-size: 18px; pointer-events: none; }
+  nav { position: fixed; top: 60px; bottom: 16px; width: min(240px, 42vw); display: flex; flex-direction: column; justify-content: safe center; gap: 8px; overflow-y: auto; }
+  #left { left: 12px; }
+  #right { right: 12px; }
+  nav button { flex: none; text-align: left; padding: 10px 12px; color: inherit; background: #141d4dd9; border: 1px solid #4a5ab0; border-radius: 6px; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+  nav button:hover, nav button:focus-visible { border-color: #ffc45c; }
+  kbd { color: #ffc45c; margin-right: 8px; }
+</style>
+<script src="systems.js" defer></script>
 </head>
-
 <body>
-    <moon-dest name="Test World"></planet-dest>
+<canvas></canvas>
+<h1>Plotting the charts…</h1>
+<nav id="left"></nav>
+<nav id="right"></nav>
 </body>
-
 </html>

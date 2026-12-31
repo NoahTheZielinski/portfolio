@@ -1,0 +1,97 @@
+{
+  "name": "assets",
+  "children": [
+    {
+      "name": "desmos",
+      "children": [
+        {
+          "name": "Conway's Game Of Life",
+          "children": [
+            {
+              "name": "notes.txt"
+            }
+          ]
+        },
+        {
+          "name": "Procedural Nebula",
+          "children": [
+            {
+              "name": "notes.txt"
+            }
+          ]
+        },
+        {
+          "name": "Starry Sky",
+          "children": [
+            {
+              "name": "notes.txt"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "media",
+      "children": [
+        {
+          "name": "Amau's Final Reincarnation",
+          "children": [
+            {
+              "name": "Amau's Final Reincarnation - Chpt1.pdf"
+            },
+            {
+              "name": "Amau's Final Reincarnation - Prologue.pdf"
+            },
+            {
+              "name": "notes.txt"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "programming",
+      "children": [
+        {
+          "name": "apps",
+          "children": [
+            {
+              "name": "Black Overlay",
+              "children": [
+                {
+                  "name": "notes.txt"
+                }
+              ]
+            },
+            {
+              "name": "Translator App",
+              "children": [
+                {
+                  "name": "notes.txt"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "web dev",
+          "children": [
+            {
+              "name": "websites",
+              "children": [
+                {
+                  "name": "This Website",
+                  "children": [
+                    {
+                      "name": "notes.txt"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
